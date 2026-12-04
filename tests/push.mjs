@@ -25,4 +25,7 @@ test('worker displays a localized message and opens only a validated room on its
   }
   assert.deepEqual(notices.map(n=>n.body),['پیام جدید','تماس ورودی','اعلان آزمایشی دریافت شد']);
   assert.deepEqual(urls,['/?room='+room,'/','/']);
+  await fire('push',{data:{json:()=>({type:'member',room})}});
+  await fire('push',{data:{json:()=>({type:'security'})}});
+  assert.deepEqual(notices.slice(-2).map(n=>n.body),['عضو جدید به گروه اضافه شد','ورود جدید به حساب شما']);
 });

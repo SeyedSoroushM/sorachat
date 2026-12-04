@@ -34,8 +34,9 @@ export async function createRoom(user,body) {
   });
 }
 export async function updateRoom(user,id,body) {
-  await write(async db=>{
+  return write(async db=>{
     const r=await membership(db,id,user);
+    let joined=null;
     const allowed=['favorite','archived','pinned','muted'];
     if(allowed.includes(body.key)&&typeof body.value==='boolean'){
       await db.run('UPDATE members SET '+body.key+'=? WHERE person=? AND room=?',Number(body.value),user,id);
@@ -61,9 +62,18 @@ export async function updateRoom(user,id,body) {
     else if(body.key==='add'&&r.kind==='group') {
       if((await audience(db,id)).length>=150) problem(400,'invalidMembers');
       want(await db.one('SELECT id FROM people WHERE id=? AND enabled=1',body.value));
-      await db.run('INSERT INTO members(room,person) VALUES(?,?) ON CONFLICT(room,person) DO NOTHING',id,body.value);
+      const existing=await db.one('SELECT person FROM members WHERE room=? AND person=?',id,body.value);
+      if(!existing){
+        joined=body.value;
+        await db.run('INSERT INTO members(room,person) VALUES(?,?)',id,body.value);
+        const eventId=randomUUID();
+        await db.run("INSERT INTO messages(id,room,sender,client,body,file_id,reply,forwarded,created,system) VALUES(?,?,?,?, '',NULL,NULL,0,?,1)",
+          eventId,id,body.value,'member:'+eventId,Date.now());
+        await notify(db,await audience(db,id),{type:'member',room:id,user:body.value,id:eventId});
+      }
     } else problem(400,'invalid');
     await notify(db,await audience(db,id));
+    return {joined};
   });
 }
 export async function follow(user,id,followed) {
@@ -101,7 +111,7 @@ export function picture(value) {
 async function insertMessage(db,user,room,client,body,file,reply,forwarded) {
   const id=randomUUID();
   await db.run('INSERT INTO messages(id,room,sender,client,body,file_id,reply,forwarded,created) VALUES(?,?,?,?,?,?,?,?,?)',id,room,user,client,body,file,reply,Number(forwarded),now());
-  await notify(db,await audience(db,room),{type:'message',room,id});
+  await notify(db,await audience(db,room),{type:'message',room,id,sender:user});
   return {id,created:true};
 }
 export async function sendMessage(user,b) {
@@ -144,7 +154,7 @@ export async function messages(user,room,options={}) {
     const ids=rows.map(x=>x.id), rooms=[...new Set(rows.map(x=>x.room))];
     const rx=ids.length?await db.all('SELECT msg,person,emoji FROM reactions WHERE msg IN ('+marks(ids)+')',...ids):[];
     const members=rooms.length?await db.all('SELECT u.room,u.person,u.last_read,COALESCE(d.through_seq,0) AS delivered FROM members u LEFT JOIN deliveries d ON d.room=u.room AND d.person=u.person WHERE u.room IN ('+marks(rooms)+')',...rooms):[];
-    return {more,items:rows.reverse().map(m=>({id:m.id,seq:m.seq,room:m.room,sender:m.sender,body:m.body,created:m.created,deleted:!!m.deleted,edited:!!m.edited,forwarded:!!m.forwarded,starred:!!m.starred,
+    return {more,items:rows.reverse().map(m=>({id:m.id,seq:m.seq,room:m.room,sender:m.sender,body:m.body,created:m.created,system:!!m.system,deleted:!!m.deleted,edited:!!m.edited,forwarded:!!m.forwarded,starred:!!m.starred,
       file:m.fid?{id:m.fid,name:m.fname,type:m.fmime,size:m.fsize}:null,
       quote:m.reply?{sender:m.quote_sender,body:m.quote_body,deleted:!!m.quote_deleted,file:!!m.quote_file}:null,
       deliveredTo:members.filter(u=>u.room===m.room&&(u.person===m.sender||Math.max(u.delivered,u.last_read)>=m.seq)).map(u=>u.person),
@@ -156,6 +166,7 @@ export const emojis=['👍','❤️','😂','😮','😢','🙏','🎉','🔥','
 export async function actMessage(user,id,b) {
   await write(async db=>{
     const m=await db.one('SELECT m.* FROM messages m JOIN members u ON m.room=u.room WHERE m.id=? AND u.person=?',id,user);want(m);
+    if(m.system)problem(403,'notAllowed');
     if(b.action==='hide'){
       await db.run('INSERT INTO hidden_messages(msg,person) VALUES(?,?) ON CONFLICT(msg,person) DO NOTHING',id,user);
       await db.run('DELETE FROM stars WHERE msg=? AND person=?',id,user);

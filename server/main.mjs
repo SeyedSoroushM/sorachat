@@ -1,4 +1,5 @@
 import {subscriptionKeys} from './push-content.mjs';
+import {randomUUID} from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import http from 'node:http';
@@ -10,7 +11,7 @@ import { root,read,write,initialize,notify,audience,everyone } from './store.mjs
 import { cookie,identity,login,throttle,addAccount,resetAccount,newPassword,changeOwn,bootstrapAdmin,problem } from './auth.mjs';
 import { membership,createRoom,updateRoom,follow,messages,sendMessage,actMessage,delivered,markRead,getFile,attachmentLimit } from './messaging.mjs';
 import { snapshot,updateProfile,story,storyAction,collection,startCall,callAction,callView } from './workspace.mjs';
-import { initializePush,pushEndpoint,pushRoom,testPush } from './push.mjs';
+import { initializePush,pushEndpoint,pushRoom,pushSecurity,testPush } from './push.mjs';
 
 const publicDir=path.join(root,'frontend/dist');
 const sockets=new Set();
@@ -86,8 +87,9 @@ async function handler(req,res) {
     if(p==='/api/health'&&method==='GET')return result(res,{ok:true});
     const ip=clientAddress(req);
     if(p==='/api/login'&&method==='POST'){
-      const b=await json(req,4096);const raw=await login(b.username,b.password,ip,String(req.headers['user-agent']||''));
-      res.setHeader('Set-Cookie',cookieHeader(raw,604800));return result(res,{ok:true});
+      const b=await json(req,4096);const session=await login(b.username,b.password,ip,String(req.headers['user-agent']||''));
+      await pushSecurity(session.person,session.token).catch(e=>console.warn('Security push:',e.message));
+      res.setHeader('Set-Cookie',cookieHeader(session.raw,604800));return result(res,{ok:true});
     }
     const token=cookie(req), user=await identity(token);if(!user)problem(401,'signedOut');
     const id=user.id;
@@ -100,6 +102,7 @@ async function handler(req,res) {
       if(p==='/api/messages')return result(res,await messages(id,url.searchParams.get('room'),Object.fromEntries(url.searchParams)));
       if(p==='/api/starred')return result(res,await messages(id,null,{...Object.fromEntries(url.searchParams),starred:true}));
       if(p==='/api/sessions')return result(res,await read(db=>db.all('SELECT token,agent,last_seen,CASE WHEN token=? THEN 1 ELSE 0 END AS current FROM sessions WHERE person=? AND expires>? ORDER BY last_seen DESC',token,id,Date.now())));
+      if(p==='/api/security-alerts')return result(res,await read(db=>db.all('SELECT id,agent,created,seen FROM security_alerts WHERE person=? AND session_token=? ORDER BY created DESC LIMIT 50',id,token)));
       if(p.startsWith('/api/files/')){
         const f=await getFile(id,p.slice(11));return mediaBytes(req,res,Buffer.from(f.encoded,'base64'),f.mime,f.name);
       }
@@ -113,11 +116,11 @@ async function handler(req,res) {
     }
     if(method!=='POST')problem(405,'invalid');
     const b=await json(req,p==='/api/messages'?Math.ceil(attachmentLimit*4/3)+64000:['/api/profile','/api/statuses'].includes(p)?520000:64000);
-    if(p==='/api/rooms')return result(res,await createRoom(id,b),201);
+    if(p==='/api/rooms'){const room=await createRoom(id,b);if(b.kind==='group')await pushRoom(room.id,id,'member').catch(e=>console.warn('Group push:',e.message));return result(res,room,201);}
     if(p==='/api/messages'){
       await throttle('messages:'+id,150,60000);
       const msg=await sendMessage(id,b);
-      if(msg.created)pushRoom(b.room,id).catch(()=>{});
+      if(msg.created)await pushRoom(b.room,id).catch(e=>console.warn('Message push:',e.message));
       return result(res,msg,201);
     }
     if(p==='/api/read-all'){
@@ -142,6 +145,11 @@ async function handler(req,res) {
       res.setHeader('Set-Cookie',cookieHeader('',0));return result(res);
     }
     if(p==='/api/sessions/revoke'){await write(db=>db.run('DELETE FROM sessions WHERE person=? AND token=?',id,b.token));return result(res);}
+    if(p==='/api/security-alerts/seen'){
+      if(!Array.isArray(b.ids)||b.ids.length>50||b.ids.some(x=>typeof x!=='string'||x.length>64))problem(400,'invalid');
+      await write(async db=>{for(const aid of b.ids)await db.run('UPDATE security_alerts SET seen=1 WHERE id=? AND person=? AND session_token=?',aid,id,token);});
+      return result(res);
+    }
     if(p==='/api/statuses')return result(res,await story(id,b),201);
     if(p==='/api/communities'||p==='/api/lists')return result(res,await collection(id,b,p.endsWith('communities')),201);
     if(p==='/api/push'){
@@ -157,12 +165,17 @@ async function handler(req,res) {
       });return result(res);
     }
     if(p==='/api/calls'){
-      const call=await startCall(id,b.conversationId,b.video);pushRoom(b.conversationId,id,'call').catch(()=>{});return result(res,call);
+      const call=await startCall(id,b.conversationId,b.video);await pushRoom(b.conversationId,id,'call').catch(e=>console.warn('Call push:',e.message));return result(res,call);
     }
     const [,area,key,act]=p.slice(1).split('/');
     if(area==='calls'&&act)return result(res,await callAction(id,key,act,b));
     if(area==='messages'&&key)return result(res,await actMessage(id,key,b));
-    if(area==='rooms'&&key)return result(res,act==='follow'?await follow(id,key,b.follow===true):await updateRoom(id,key,b));
+    if(area==='rooms'&&key){
+      if(act==='follow')return result(res,await follow(id,key,b.follow===true));
+      const updated=await updateRoom(id,key,b);
+      if(updated?.joined)await pushRoom(key,id,'member').catch(e=>console.warn('Member push:',e.message));
+      return result(res,updated);
+    }
     if(area==='statuses'&&key)return result(res,await storyAction(id,key,b.action));
     if(area==='lists'&&key){await write(async db=>{await db.run('DELETE FROM lists WHERE id=? AND person=?',key,id);await notify(db,[id]);});return result(res);}
     if(area==='admin'){
@@ -211,8 +224,11 @@ async function maintain(){
     for(const row of calls){const call=callView(row);await notify(db,call.invited,{type:'call',call});}
     for(const s of sockets){
       if(s.lastPong<t-50000){s.terminate();continue;}
-      if(s.readyState===1){s.ping();await db.run('UPDATE sessions SET last_seen=? WHERE token=?',t,s.auth);}
+      if(s.readyState===1){s.ping();await db.run('UPDATE sessions SET last_seen=? WHERE token=?',t,s.auth);
+        await db.run('UPDATE people SET last_seen=? WHERE id=?',t,s.uid);
+        await db.run('UPDATE presence SET last_seen=? WHERE connection=?',t,s.connectionId);}
     }
+    await db.run('DELETE FROM presence WHERE last_seen<?',t-90000);
   });}catch(e){console.error('Maintenance:',e.code||e.name);}finally{maintenance=false;}
 }
 export async function start() {
@@ -230,9 +246,10 @@ export async function start() {
       const after=await read(async db=>(await db.one('SELECT MAX(seq) AS n FROM events')).n||0);
       hub.handleUpgrade(req,socket,head,s=>{
         if(!sockets.size)cursor=Math.max(cursor,after);
-        s.uid=user.id;s.auth=auth;s.after=after;s.lastPong=Date.now();sockets.add(s);
+        s.uid=user.id;s.auth=auth;s.after=after;s.lastPong=Date.now();s.connectionId=randomUUID();sockets.add(s);
         s.on('error',()=>{});s.on('pong',()=>s.lastPong=Date.now());s.on('message',()=>s.close(1003));
-        s.on('close',()=>sockets.delete(s));s.send('{"type":"ready"}');
+        s.on('close',()=>{sockets.delete(s);write(async db=>{await db.run('DELETE FROM presence WHERE connection=?',s.connectionId);const t=Date.now();await db.run('UPDATE sessions SET last_seen=? WHERE token=?',t,s.auth);await db.run('UPDATE people SET last_seen=? WHERE id=?',t,s.uid);}).catch(()=>{});});
+        write(async db=>{await db.run('INSERT INTO presence(connection,session_token,person,last_seen) VALUES(?,?,?,?)',s.connectionId,auth,user.id,Date.now());}).then(()=>{if(s.readyState===1)s.send('{"type":"ready"}');}).catch(()=>s.close());
       });
     }catch{socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n');}
   });

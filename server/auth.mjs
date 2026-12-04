@@ -73,9 +73,15 @@ export async function login(username,password,address,agent) {
   const raw=randomBytes(32).toString('hex'), now=Date.now();
   await write(async db=>{
     if(!(await db.one('SELECT id FROM people WHERE id=? AND enabled=1 AND hash=?',p.id,p.hash))) problem(401,'credentials');
-    await db.run('INSERT INTO sessions(token,person,expires,last_seen,agent) VALUES(?,?,?,?,?)',tokenHash(raw),p.id,now+7*86400000,now,agent.slice(0,250));
+    const prior=await db.all('SELECT token FROM sessions WHERE person=? AND expires>?',p.id,now);
+    const token=tokenHash(raw);
+    await db.run('UPDATE people SET last_seen=? WHERE id=?',now,p.id);
+    await db.run('INSERT INTO sessions(token,person,expires,last_seen,agent) VALUES(?,?,?,?,?)',token,p.id,now+7*86400000,now,agent.slice(0,250));
+    for (const s of prior)
+      await db.run('INSERT INTO security_alerts(id,person,session_token,agent,created) VALUES(?,?,?,?,?)',randomUUID(),p.id,s.token,agent.slice(0,250),now);
+    if(prior.length)await notify(db,[p.id],{type:'security'});
   });
-  return raw;
+  return {raw, person:p.id, token:tokenHash(raw)};
 }
 export function cookie(req) {
   const raw=/(?:^|;\s*)sora_session=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie||'')?.[1];

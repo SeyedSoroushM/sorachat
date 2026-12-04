@@ -17,10 +17,13 @@ export function callView(x) {
 }
 export async function snapshot(id, pushKey) {
   return read(async db=>{
-    const people=await db.all(`SELECT p.id,p.username,p.name,p.about,p.admin,p.avatar_version AS avatar,p.visible,p.enabled,CASE WHEN p.visible=1 AND EXISTS(SELECT 1 FROM sessions s WHERE s.person=p.id AND s.expires>? AND s.last_seen>?) THEN 1 ELSE 0 END AS online FROM people p ORDER BY p.name`,Date.now(),Date.now()-55_000);
+    const people=await db.all(`SELECT p.id,p.username,p.name,p.about,p.admin,p.avatar_version AS avatar,p.visible,p.enabled,
+      CASE WHEN p.visible=1 AND EXISTS(SELECT 1 FROM presence pr WHERE pr.person=p.id AND pr.last_seen>?) THEN 1 ELSE 0 END AS online,
+      CASE WHEN p.visible=1 OR p.id=? THEN NULLIF(p.last_seen,0) ELSE NULL END AS last_seen
+      FROM people p ORDER BY p.name`,Date.now()-55_000,id);
     const me=people.find(u=>u.id===id);
     const rooms=await db.all(`SELECT r.id,r.kind,r.title,r.owner,r.created,u.favorite,u.archived,u.pinned,u.muted,u.last_read,
-        m.seq AS last_seq,m.body AS last_body,m.created AS last_at,m.sender AS last_sender,m.deleted AS last_deleted,f.mime AS last_mime,
+        m.seq AS last_seq,m.body AS last_body,m.created AS last_at,m.sender AS last_sender,m.system AS last_system,m.deleted AS last_deleted,f.mime AS last_mime,
         (SELECT COUNT(*) FROM messages n WHERE n.room=r.id AND n.seq>u.last_read AND n.sender<>u.person AND n.deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.msg=n.id AND h.person=u.person)) AS unread
       FROM members u JOIN rooms r ON r.id=u.room
       LEFT JOIN messages m ON m.seq=(SELECT MAX(n.seq) FROM messages n WHERE n.room=r.id AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.msg=n.id AND h.person=u.person))

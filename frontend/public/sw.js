@@ -9,9 +9,9 @@ self.addEventListener('fetch',e=>{
 });
 const roomId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:'';
 const phrases={
-  en:{message:'New message',call:'Incoming call',test:'Test notification received'},
-  fa:{message:'پیام جدید',call:'تماس ورودی',test:'اعلان آزمایشی دریافت شد'},
-  ar:{message:'رسالة جديدة',call:'مكالمة واردة',test:'تم استلام الإشعار التجريبي'}
+  en:{message:'New message',member:'New group member',security:'New sign-in to your account',call:'Incoming call',test:'Test notification received'},
+  fa:{message:'پیام جدید',member:'عضو جدید به گروه اضافه شد',security:'ورود جدید به حساب شما',call:'تماس ورودی',test:'اعلان آزمایشی دریافت شد'},
+  ar:{message:'رسالة جديدة',member:'انضم عضو جديد إلى المجموعة',security:'تسجيل دخول جديد إلى حسابك',call:'مكالمة واردة',test:'تم استلام الإشعار التجريبي'}
 };
 self.addEventListener('message',e=>{
   const lang=e.data?.language;
@@ -20,7 +20,7 @@ self.addEventListener('message',e=>{
 self.addEventListener('push',e=>{
   e.waitUntil((async()=>{
     let payload={};try{payload=e.data?.json()||{};}catch{}
-    const room=roomId(payload.room),type=['call','test'].includes(payload.type)?payload.type:'message';
+    const room=roomId(payload.room),type=['call','test','member','security'].includes(payload.type)?payload.type:'message';
     const locale=await caches.open('sora-device').then(c=>c.match('/notification-language')).then(r=>r?.text()).catch(()=>null);
     const strings=phrases[locale]||phrases[(self.navigator.language||'en').split('-')[0]]||phrases.en;
     await self.registration.showNotification('SoraChat',{body:strings[type],icon:'/icon-192.png',badge:'/icon-192.png',tag:type+'-'+room,data:{room}});

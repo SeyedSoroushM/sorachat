@@ -158,16 +158,20 @@ test('SoraChat using real HTTP, WebSocket and temporary SQLite', {timeout:60000}
     await api(bob,'/messages',{room:channel,client:randomUUID(),body:'test'},403);
     await api(bob,'/rooms/'+channel+'/follow',{follow:false});await api(bob,'/messages?room='+channel,undefined,404);
   });
-  await t.test('status views, expiry and profile privacy',async()=>{
+  await t.test('status views and expiry',async()=>{
     const story=await api(alice,'/statuses',{body:'حاضر',color:'forest'},201);
     await api(bob,'/statuses/'+story.id,{action:'view'});await api(bob,'/statuses/'+story.id,{action:'view'});
     assert.equal((await api(alice,'/bootstrap')).statuses[0].views,1);
     await api(cara,'/statuses/'+story.id,{action:'delete'},403);
     const conn=new DatabaseSync(path.join(temp,'workspace.sqlite'));
     try{const row=conn.prepare('SELECT created,expires FROM stories WHERE id=?').get(story.id);assert.equal(row.expires-row.created,86400000);
-      conn.prepare('UPDATE stories SET expires=? WHERE id=?').run(Date.now()-1,story.id);
+      const expiredAt=Date.now()-60_000;
+      const changed=conn.prepare('UPDATE stories SET expires=? WHERE id=?').run(expiredAt,story.id);
+      assert.equal(changed.changes,1,'The test status should be expired in SQLite');
     }finally{conn.close();}
     assert.equal((await api(bob,'/bootstrap')).statuses.length,0);
+  });
+  await t.test('profile privacy and persistence',async()=>{
     await api(alice,'/profile',{visible:false,name:'Pilot Alice',about:'Team'});
     assert.equal((await api(bob,'/bootstrap')).people.find(p=>p.id===alice.id).online,0);
   });
@@ -198,9 +202,39 @@ test('SoraChat using real HTTP, WebSocket and temporary SQLite', {timeout:60000}
     await api(cara,'/messages?room='+group,undefined,404);await api(cara,'/calls/'+call.id+'/ping',{},404);
     assert.equal((await api(bob,'/bootstrap')).calls.find(c=>c.id===call.id).ended,true);
     await api(alice,'/rooms/'+group,{key:'add',value:cara.id});
+    const joined=(await history(bob,group)).find(m=>m.system===true&&m.sender===cara.id);
+    assert.ok(joined,'new member has a durable system message');
+    await api(bob,'/messages/'+joined.id,{action:'delete'},403);
+    const before=(await history(bob,group)).filter(m=>m.system).length;
+    await api(alice,'/rooms/'+group,{key:'add',value:cara.id});
+    assert.equal((await history(bob,group)).filter(m=>m.system).length,before,'duplicate addition creates no notification');
     await api(alice,'/rooms/'+group,{key:'leave'});
     assert.notEqual((await api(bob,'/bootstrap')).rooms.find(r=>r.id===group).owner,alice.id);
     await api(alice,'/messages?room='+group,undefined,404);
+  });
+  await t.test('device login alerts target pre-existing sessions only and are durable',async()=>{
+    const original=alice;
+    const active=await socket(original);
+    const fresh=await login(original.username,original.password);
+    const pushEvent=await active.wait(e=>e.type==='security');
+    assert.equal(pushEvent.type,'security');
+    const warnings=await api(original,'/security-alerts');
+    assert.ok(warnings.length>=1);
+    assert.match(warnings[0].agent,/^.{0,250}$/);
+    assert.equal(warnings[0].seen,0);
+    assert.deepEqual(await api(fresh,'/security-alerts'),[]);
+    await api(fresh,'/security-alerts/seen',{ids:[warnings[0].id]});
+    assert.equal((await api(original,'/security-alerts'))[0].seen,0,'other session cannot acknowledge');
+    await api(original,'/security-alerts/seen',{ids:[warnings[0].id]});
+    assert.equal((await api(original,'/security-alerts'))[0].seen,1);
+    await api(original,'/profile',{visible:true});
+    const view=await api(bob,'/bootstrap');
+    assert.equal(view.people.find(p=>p.id===original.id).online,1);
+    assert.ok(view.people.find(p=>p.id===original.id).last_seen);
+    await api(original,'/profile',{visible:false});
+    const hidden=await api(bob,'/bootstrap');
+    assert.equal(hidden.people.find(p=>p.id===original.id).last_seen,null);
+    await api(original,'/profile',{visible:true});
   });
   await t.test('cursor pagination returns complete non-overlapping history',async()=>{
     chat=(await api(admin,'/bootstrap')).rooms[0].id;

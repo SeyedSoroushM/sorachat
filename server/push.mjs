@@ -39,7 +39,7 @@ async function send(row,event) {
   const unsigned=header+'.'+claims;
   const signature=sign('sha256',Buffer.from(unsigned),{key:privateKey,dsaEncoding:'ieee-p1363'}).toString('base64url');
   const body=row.p256dh?encodePush(Buffer.from(JSON.stringify(event)),row):undefined;
-  const response=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),body,headers:{
+  const response=await fetch(endpoint,{method:'POST',redirect:'error',signal:AbortSignal.timeout(6000),body,headers:{
     TTL:event.type==='call'?'45':'300',Urgency:'high',Authorization:'vapid t='+unsigned+'.'+signature+', k='+publicKey,
     ...(body?{'Content-Encoding':'aes128gcm','Content-Type':'application/octet-stream'}:{'Content-Length':'0'})
   }});
@@ -52,6 +52,11 @@ export async function testPush(person,token,endpoint){
   if(!row)problem(404,'missing');
   const accepted=await send(row,{type:'test'}).catch(()=>false);
   if(!accepted)problem(502,'pushFailed');
+}
+export async function pushSecurity(person,newToken){
+  if(!publicKey)return;
+  const subscribers=await read(db=>db.all(selection+'JOIN sessions s ON s.token=p.session_token WHERE p.person=? AND p.session_token<>? AND s.expires>?',person,newToken,Date.now()));
+  await Promise.allSettled(subscribers.map(row=>send(row,{type:'security'})));
 }
 export async function pushRoom(room,except,type='message') {
   if(!publicKey)return;

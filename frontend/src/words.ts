@@ -101,6 +101,26 @@ React|واکنش|تفاعل
 Today|امروز|اليوم
 Yesterday|دیروز|أمس
 Online|آنلاین|متصل الآن
+Last seen unavailable|آخرین بازدید نامشخص|آخر ظهور غير متاح
+Last seen recently|آخرین بازدید به‌تازگی|آخر ظهور منذ قليل
+Last seen|آخرین بازدید|آخر ظهور
+minutes ago|دقیقه پیش|دقيقة مضت
+Last seen today at|آخرین بازدید امروز ساعت|آخر ظهور اليوم الساعة
+Last seen yesterday at|آخرین بازدید دیروز ساعت|آخر ظهور أمس الساعة
+Last seen on|آخرین بازدید در|آخر ظهور في
+at|ساعت|الساعة
+joined the group|به گروه پیوست|انضم إلى المجموعة
+joined|به|إلى
+the group|گروه|المجموعة
+Member|عضو|عضو
+New group member|عضو جدید گروه|عضو جديد في المجموعة
+New message|پیام جدید|رسالة جديدة
+New sign-in to your account|ورود جدید به حساب شما|تسجيل دخول جديد إلى حسابك
+Security alerts|هشدارهای امنیتی|تنبيهات الأمان
+New device signed in|ورود از دستگاه جدید|تسجيل دخول من جهاز جديد
+Unknown device|دستگاه نامشخص|جهاز غير معروف
+Browser|مرورگر|المتصفح
+No security alerts|هشدار امنیتی وجود ندارد|لا توجد تنبيهات أمنية
 Typing…|در حال نوشتن…|يكتب الآن…
 Connecting…|در حال اتصال…|جارٍ الاتصال…
 Contact info|اطلاعات مخاطب|معلومات جهة الاتصال

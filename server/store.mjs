@@ -72,6 +72,10 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS people (id TEXT PRIMARY KEY, username TEXT UNIQUE NOT NULL, name TEXT NOT NULL, hash TEXT NOT NULL, admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, about TEXT NOT NULL DEFAULT '', avatar TEXT NOT NULL DEFAULT '', avatar_version BIGINT NOT NULL DEFAULT 0, visible INTEGER NOT NULL DEFAULT 1, created BIGINT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id), expires BIGINT NOT NULL, last_seen BIGINT NOT NULL, agent TEXT NOT NULL)`,
   'CREATE INDEX IF NOT EXISTS sessions_person ON sessions(person)',
+  'CREATE TABLE IF NOT EXISTS presence (connection TEXT PRIMARY KEY, session_token TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE, person TEXT NOT NULL REFERENCES people(id), last_seen BIGINT NOT NULL)',
+  'CREATE INDEX IF NOT EXISTS presence_person ON presence(person,last_seen)',
+  'CREATE TABLE IF NOT EXISTS security_alerts (id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id), session_token TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE, agent TEXT NOT NULL, created BIGINT NOT NULL, seen INTEGER NOT NULL DEFAULT 0)',
+  'CREATE INDEX IF NOT EXISTS alerts_session ON security_alerts(session_token,created)',
   'CREATE TABLE IF NOT EXISTS throttles (bucket TEXT PRIMARY KEY, hits INTEGER NOT NULL, until_at BIGINT NOT NULL)',
   `CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, owner TEXT NOT NULL REFERENCES people(id), pair_key TEXT UNIQUE, created BIGINT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS members (room TEXT NOT NULL REFERENCES rooms(id), person TEXT NOT NULL REFERENCES people(id), favorite INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0, last_read BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(room,person))`,
@@ -100,6 +104,15 @@ export async function initialize() {
   await write(async db => {
     if (postgres) await db.run('SELECT pg_advisory_xact_lock(18741329)');
     for (const sql of schema) await db.run(sql);
+    // Existing installations keep their data; add the system-message column once.
+    if (postgres) await db.run('ALTER TABLE messages ADD COLUMN IF NOT EXISTS system INTEGER NOT NULL DEFAULT 0');
+    else if (!(await db.all('PRAGMA table_info(messages)')).some(c=>c.name==='system'))
+      await db.run('ALTER TABLE messages ADD COLUMN system INTEGER NOT NULL DEFAULT 0');
+    if (postgres) await db.run('ALTER TABLE people ADD COLUMN IF NOT EXISTS last_seen BIGINT NOT NULL DEFAULT 0');
+    else if (!(await db.all('PRAGMA table_info(people)')).some(c=>c.name==='last_seen'))
+      await db.run('ALTER TABLE people ADD COLUMN last_seen BIGINT NOT NULL DEFAULT 0');
+    // Backfill existing accounts before older session records expire.
+    await db.run('UPDATE people SET last_seen=COALESCE((SELECT MAX(last_seen) FROM sessions s WHERE s.person=people.id),0) WHERE last_seen=0');
     await db.run("INSERT INTO meta(k,v) VALUES('schema','1') ON CONFLICT(k) DO NOTHING");
   });
 }
