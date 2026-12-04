@@ -74,7 +74,7 @@ function Workspace({initial}:{initial:Snapshot}){
     return()=>{current.current=false;stopped=true;clearTimeout(update);clearTimeout(retry);clearInterval(timer);socket?.close();window.removeEventListener('online',visible);document.removeEventListener('visibilitychange',visible);};
   },[refresh,checkSecurity]);
   const run=useCallback(async(fn:()=>Promise<unknown>)=>{try{await fn();return true;}catch(e){say(errorText((e as Error).message));return false;}},[say]);
-  function view(next:Tab){setTab(next);setOpen(false);setDialog(null);}
+  function view(next:Tab){setTab(next);setOpen(false);setDialog(null);if(next==='calls')api('/calls/read',{}).then(refresh).catch(()=>{});}
   const [quoted,setQuoted]=useState<Message|null>(null);
   useEffect(()=>{
     const waiting=data.rooms.filter(r=>r.last_seq>r.delivered&&r.kind!=='saved');
@@ -83,7 +83,7 @@ function Workspace({initial}:{initial:Snapshot}){
     mark().catch(()=>{});
   },[data]);
   useEffect(()=>{if(open)window.dispatchEvent(new Event('sora-room-open'));},[open,active]);
-  function openRoom(id:string,quote?:Message){setQuoted(quote||null);setActive(id);setOpen(true);setDialog(null);setTab(t=>t==='updates'||t==='channels'?'channels':'chats');}
+  function openRoom(id:string,quote?:Message,skipLock=false){if(!skipLock){const target=data.rooms.find(r=>r.id===id);if(target?.locked&&!target.unlocked){setDialog({kind:'unlock-chat',id});return;}}setQuoted(quote||null);setActive(id);setOpen(true);setDialog(null);setTab(t=>t==='updates'||t==='channels'?'channels':'chats');}
   const [noticeRoom,setNoticeRoom]=useState(()=>new URLSearchParams(location.search).get('room'));
   useEffect(()=>{
     const receive=(e:MessageEvent)=>{if(e.origin===location.origin&&typeof e.data?.openRoom==='string'){setNoticeRoom(e.data.openRoom);refresh();}};
@@ -115,12 +115,14 @@ function Workspace({initial}:{initial:Snapshot}){
     return()=>{window.removeEventListener('popstate',pop);if(history.state?.soraRoom)history.replaceState(null,'',location.pathname+location.search);};
   },[open]);
   const nav=[{id:'chats',l:'Chats',i:MessagesSquare},{id:'calls',l:'Calls',i:Phone},{id:'updates',l:'Status',i:CircleDashed},{id:'channels',l:'Channels',i:Radio},{id:'communities',l:'Communities',i:UsersRound}] as const;
+  const unreadTotal=data.rooms.filter(r=>!r.muted).reduce((sum,r)=>sum+r.unread,0);
+  const missedCalls=data.callsUnread||0;
   const mobile=[{id:'updates',l:'Updates',i:CircleDashed},{id:'calls',l:'Calls',i:Phone},{id:'communities',l:'Communities',i:UsersRound},{id:'chats',l:'Chats',i:MessagesSquare},{id:'you',l:'You',i:Settings}] as const;
   return <Context.Provider value={{data,tab,active,revision,connected,dialog:setDialog,view,openRoom,refresh,run,say,startCall:calls.start}}>
     <div className={'app'+(open&&showThread?' thread-open':'')}><div className="desktop-title"><Brand/>{!connected&&<span className="connection"><WifiOff size={12}/>{t('Connecting…')}</span>}</div>
-    <div className="desk-grid"><nav className="rail" aria-label={t('SoraChat')}>{nav.map(n=><IconButton key={n.id} icon={n.i} label={n.l} className={tab===n.id?'chosen':''} action={()=>view(n.id)}/>)}<hr/><IconButton icon={Archive} label="Archived" className={tab==='archived'?'chosen':''} action={()=>view('archived')}/><div className="rail-end"><IconButton icon={Settings} label="Settings" action={()=>view('you')}/><button className="profile-dot" aria-label={t('You')} onClick={()=>view('you')}><Avatar p={data.me} small/></button></div></nav>
+    <div className="desk-grid"><nav className="rail" aria-label={t('SoraChat')}>{nav.map(n=><span className="rail-item" key={n.id}><IconButton icon={n.i} label={n.l} className={tab===n.id?'chosen':''} action={()=>view(n.id)}/>{n.id==='chats'&&unreadTotal>0&&<em className="rail-badge">{unreadTotal}</em>}{n.id==='calls'&&missedCalls>0&&<em className="rail-badge">{missedCalls}</em>}</span>)}<hr/><IconButton icon={Archive} label="Archived" className={tab==='archived'?'chosen':''} action={()=>view('archived')}/><div className="rail-end"><IconButton icon={Settings} label="Settings" action={()=>view('you')}/><button className="profile-dot" aria-label={t('You')} onClick={()=>view('you')}><Avatar p={data.me} small/></button></div></nav>
     <Sidebar key={tab}/><main className={'content '+(showThread?'has-thread':'landing')}>{showThread?<Thread key={room.id} room={room} quoted={quoted} back={()=>{if(isMobile()&&history.state?.soraRoom)history.back();else setOpen(false);}}/>:<Empty icon={tab==='calls'?Phone:tab==='communities'?UsersRound:tab==='channels'?Radio:tab==='updates'?CircleDashed:MessageCircle} title={tab==='calls'?'Voice and video calls':tab==='communities'?'Communities':tab==='updates'?'Status':tab==='channels'?'Discover channels':'SoraChat'} description={tab==='communities'?'Bring related groups together in one place.':tab==='updates'?'Status updates disappear after 24 hours.':tab==='chats'?'Choose a chat or start a new conversation.':undefined}>{tab==='calls'&&<button className="primary" onClick={()=>setDialog({kind:'directory',mode:'call'})}>{t('New call')}</button>}</Empty>}</main></div>
-    <nav className="mobile-tabs" aria-label={t('SoraChat')}>{mobile.map(n=><button type="button" className={(tab===n.id||n.id==='updates'&&tab==='channels'||n.id==='chats'&&tab==='archived'?'active':'')} key={n.id} onClick={()=>view(n.id)}>{n.id==='you'?<Avatar p={data.me} small/>:<n.i size={22} strokeWidth={1.8}/>}<span>{t(n.l)}</span></button>)}</nav></div>
+    <nav className="mobile-tabs" aria-label={t('SoraChat')} style={{'--active-slot':mobile.findIndex(n=>n.id===tab||n.id==='updates'&&tab==='channels'||n.id==='chats'&&tab==='archived')} as React.CSSProperties}><span className="mobile-glass-indicator" aria-hidden="true"/>{mobile.map(n=><button type="button" className={(tab===n.id||n.id==='updates'&&tab==='channels'||n.id==='chats'&&tab==='archived'?'active':'')} key={n.id} onClick={()=>view(n.id)}>{n.id==='you'?<Avatar p={data.me} small/>:<n.i size={22} strokeWidth={1.8}/>}<span>{t(n.l)}</span>{n.id==='chats'&&unreadTotal>0&&<em className="tab-badge">{unreadTotal>99?'99+':unreadTotal}</em>}{n.id==='calls'&&missedCalls>0&&<em className="tab-badge">{missedCalls>99?'99+':missedCalls}</em>}</button>)}</nav></div>
     {dialog&&<Dialogs key={[dialog.kind,dialog.id,dialog.mode,dialog.message?.id].join('/')} value={dialog}/>}
     {calls.overlay}{banner&&<button type="button" className="sora-notice" role="status" onClick={()=>{if(banner.room)openRoom(banner.room);else setDialog({kind:'security'});setBanner(null);}}><MessageCircle size={20}/><span>{banner.text}</span><X size={17}/></button>}{toast&&<div className="toast" role="status">{toast}<IconButton icon={X} label="Close" action={()=>setToast('')}/></div>}
   </Context.Provider>;

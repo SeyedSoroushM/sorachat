@@ -47,6 +47,13 @@ export async function resetAccount(id,password) {
     await notify(db,[id],{type:'recheck'});
   });
 }
+export async function verifyOwnPassword(id,password){
+  await throttle('room-password:'+id,8,300000);
+  if(typeof password!=='string'||Buffer.byteLength(password)>256)problem(403,'credentials');
+  const row=await read(db=>db.one('SELECT hash FROM people WHERE id=? AND enabled=1',id));
+  if(!row||!await matches(password,row.hash))problem(403,'credentials');
+  return true;
+}
 export async function changeOwn(id,oldPass,newPass) {
   const prior=await read(db=>db.one('SELECT hash FROM people WHERE id=?',id));
   if(!prior||typeof oldPass!=='string'||Buffer.byteLength(oldPass)>256||!await matches(oldPass,prior.hash)) problem(403,'credentials');

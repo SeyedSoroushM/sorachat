@@ -80,6 +80,9 @@ const schema = [
   `CREATE TABLE IF NOT EXISTS rooms (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, owner TEXT NOT NULL REFERENCES people(id), pair_key TEXT UNIQUE, created BIGINT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS members (room TEXT NOT NULL REFERENCES rooms(id), person TEXT NOT NULL REFERENCES people(id), favorite INTEGER NOT NULL DEFAULT 0, archived INTEGER NOT NULL DEFAULT 0, pinned INTEGER NOT NULL DEFAULT 0, muted INTEGER NOT NULL DEFAULT 0, last_read BIGINT NOT NULL DEFAULT 0, PRIMARY KEY(room,person))`,
   'CREATE INDEX IF NOT EXISTS members_person ON members(person,room)',
+  'CREATE TABLE IF NOT EXISTS room_unlocks (person TEXT NOT NULL REFERENCES people(id), room TEXT NOT NULL REFERENCES rooms(id), session_token TEXT NOT NULL REFERENCES sessions(token) ON DELETE CASCADE, expires BIGINT NOT NULL, PRIMARY KEY(person,room,session_token))',
+  'CREATE TABLE IF NOT EXISTS blocks (person TEXT NOT NULL REFERENCES people(id), target TEXT NOT NULL REFERENCES people(id), PRIMARY KEY(person,target))',
+  'CREATE TABLE IF NOT EXISTS call_reads (person TEXT PRIMARY KEY REFERENCES people(id), through_time BIGINT NOT NULL DEFAULT 0)',
   `CREATE TABLE IF NOT EXISTS files (id TEXT PRIMARY KEY, name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, encoded TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS messages (seq ${identity}, id TEXT UNIQUE NOT NULL, room TEXT NOT NULL REFERENCES rooms(id), sender TEXT NOT NULL REFERENCES people(id), client TEXT NOT NULL, body TEXT NOT NULL, file_id TEXT REFERENCES files(id), reply TEXT, forwarded INTEGER NOT NULL DEFAULT 0, edited INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, created BIGINT NOT NULL, UNIQUE(sender,client))`,
   'CREATE INDEX IF NOT EXISTS messages_room ON messages(room,seq)',
@@ -92,6 +95,7 @@ const schema = [
   'CREATE TABLE IF NOT EXISTS community_rooms (community TEXT NOT NULL REFERENCES communities(id), room TEXT UNIQUE NOT NULL REFERENCES rooms(id), PRIMARY KEY(community,room))',
   'CREATE TABLE IF NOT EXISTS stories (id TEXT PRIMARY KEY, author TEXT NOT NULL REFERENCES people(id), body TEXT NOT NULL, color TEXT NOT NULL, picture TEXT NOT NULL, created BIGINT NOT NULL, expires BIGINT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS story_views (story TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE, person TEXT NOT NULL REFERENCES people(id), PRIMARY KEY(story,person))',
+  'CREATE TABLE IF NOT EXISTS story_reactions (story TEXT NOT NULL REFERENCES stories(id) ON DELETE CASCADE, person TEXT NOT NULL REFERENCES people(id), emoji TEXT NOT NULL, created BIGINT NOT NULL, PRIMARY KEY(story,person))',
   'CREATE TABLE IF NOT EXISTS lists (id TEXT PRIMARY KEY, person TEXT NOT NULL REFERENCES people(id), title TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS list_rooms (list_id TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE, room TEXT NOT NULL REFERENCES rooms(id), PRIMARY KEY(list_id,room))',
   'CREATE TABLE IF NOT EXISTS calls (id TEXT PRIMARY KEY, room TEXT NOT NULL REFERENCES rooms(id), creator TEXT NOT NULL REFERENCES people(id), video INTEGER NOT NULL, invited TEXT NOT NULL, joined TEXT NOT NULL, declined TEXT NOT NULL, ended INTEGER NOT NULL DEFAULT 0, had_peer INTEGER NOT NULL DEFAULT 0, started BIGINT NOT NULL, touched BIGINT NOT NULL)',
@@ -111,6 +115,14 @@ export async function initialize() {
     if (postgres) await db.run('ALTER TABLE people ADD COLUMN IF NOT EXISTS last_seen BIGINT NOT NULL DEFAULT 0');
     else if (!(await db.all('PRAGMA table_info(people)')).some(c=>c.name==='last_seen'))
       await db.run('ALTER TABLE people ADD COLUMN last_seen BIGINT NOT NULL DEFAULT 0');
+    if (postgres) await db.run('ALTER TABLE stories ADD COLUMN IF NOT EXISTS video_id TEXT REFERENCES files(id)');
+    else if (!(await db.all('PRAGMA table_info(stories)')).some(c=>c.name==='video_id'))
+      await db.run('ALTER TABLE stories ADD COLUMN video_id TEXT REFERENCES files(id)');
+    for(const column of ['locked','hidden']){
+      if(postgres) await db.run(`ALTER TABLE members ADD COLUMN IF NOT EXISTS ${column} INTEGER NOT NULL DEFAULT 0`);
+      else if(!(await db.all('PRAGMA table_info(members)')).some(c=>c.name===column))
+        await db.run(`ALTER TABLE members ADD COLUMN ${column} INTEGER NOT NULL DEFAULT 0`);
+    }
     // Backfill existing accounts before older session records expire.
     await db.run('UPDATE people SET last_seen=COALESCE((SELECT MAX(last_seen) FROM sessions s WHERE s.person=people.id),0) WHERE last_seen=0');
     await db.run("INSERT INTO meta(k,v) VALUES('schema','1') ON CONFLICT(k) DO NOTHING");

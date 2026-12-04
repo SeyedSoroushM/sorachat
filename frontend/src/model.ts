@@ -1,13 +1,13 @@
 export type Person={id:string;username:string;name:string;about:string;admin:number;enabled:number;avatar:number;online:number;visible?:number;last_seen:number|null};
-export type Room={id:string;kind:'direct'|'saved'|'group'|'channel';title:string;owner:string;members:string[];created:number;favorite:number;archived:number;pinned:number;muted:number;unread:number;last_at:number;last_sender:string;last_body:string;last_deleted:number;last_system:number;last_mime:string;last_read:number;last_seq:number;delivered:number;receipt:string};
+export type Room={id:string;kind:'direct'|'saved'|'group'|'channel';title:string;owner:string;members:string[];created:number;favorite:number;archived:number;pinned:number;muted:number;locked:number;unlocked:boolean;blocked:boolean;unread:number;last_at:number;last_sender:string;last_body:string;last_deleted:number;last_system:number;last_mime:string;last_read:number;last_seq:number;delivered:number;receipt:string};
 export type FileMeta={id:string;name:string;type:string;size:number};
 export type Message={id:string;seq:number;room:string;sender:string;body:string;created:number;system:boolean;deleted:boolean;edited:boolean;forwarded:boolean;starred:boolean;file:FileMeta|null;quote:{sender:string;body:string;deleted:boolean;file:boolean}|null;readBy:string[];deliveredTo:string[];reactions:{person:string;emoji:string}[]};
-export type Story={id:string;author:string;created:number;body:string;color:string;picture:number;views:number;seen:number};
+export type Story={id:string;author:string;created:number;body:string;color:string;picture:number;video:number;views:number;seen:number;myReaction:string|null;reactions:number};
 export type Channel={id:string;title:string;owner:string;followers:number};
 export type Community={id:string;title:string;about:string;owner:string;rooms:string[]};
 export type List={id:string;title:string;rooms:string[]};
 export type Call={id:string;conversationId:string;creatorId:string;video:boolean;invited:string[];joined:string[];declined:string[];ended:boolean;answered:boolean;startedAt:string};
-export type Snapshot={me:Person;people:Person[];rooms:Room[];statuses:Story[];channels:Channel[];communities:Community[];lists:List[];calls:Call[];config:{iceServers:RTCIceServer[];maxCall:number;uploadBytes:number;pushKey:string}};
+export type Snapshot={me:Person;people:Person[];rooms:Room[];statuses:Story[];channels:Channel[];communities:Community[];lists:List[];calls:Call[];callsUnread:number;config:{iceServers:RTCIceServer[];maxCall:number;uploadBytes:number;pushKey:string}};
 export type SecurityAlert={id:string;agent:string;created:number;seen:number};
 export type Tab='chats'|'calls'|'updates'|'channels'|'communities'|'you'|'archived';
 export type Dialog={kind:string;id?:string;message?:Message;video?:boolean;mode?:string;room?:string};

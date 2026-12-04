@@ -6,11 +6,12 @@ const now = () => Date.now();
 const want = n => !n && problem(404,'missing');
 const marks = items => items.map(()=>'?').join(',');
 export async function membership(db,room,user) {
-  const match=await db.one('SELECT r.*,m.last_read,m.muted FROM rooms r JOIN members m ON r.id=m.room WHERE r.id=? AND m.person=?',room,user);
+  const match=await db.one('SELECT r.*,m.last_read,m.muted,m.locked FROM rooms r JOIN members m ON r.id=m.room WHERE r.id=? AND m.person=?',room,user);
   want(match); return match;
 }
 async function canPost(db,room,user) {
   const r=await membership(db,room,user);
+  if(r.kind==='direct'&&await db.one('SELECT 1 FROM blocks b JOIN members m ON m.room=? AND m.person<>? WHERE (b.person=? AND b.target=m.person) OR (b.person=m.person AND b.target=?) LIMIT 1',room,user,user,user))problem(403,'notAllowed');
   if(r.kind==='channel'&&r.owner!==user) problem(403,'notAllowed');
   return r;
 }
@@ -28,7 +29,8 @@ export async function createRoom(user,body) {
     const id=randomUUID();
     await db.run('INSERT INTO rooms(id,kind,title,owner,pair_key,created) VALUES(?,?,?,?,?,?) ON CONFLICT(pair_key) DO NOTHING',id,type,title,user,pair,now());
     const actual=pair?(await db.one('SELECT id FROM rooms WHERE pair_key=?',pair)).id:id;
-    for(const m of members) await db.run('INSERT INTO members(room,person) VALUES(?,?) ON CONFLICT(room,person) DO NOTHING',actual,m);
+    for(const m of members){await db.run('INSERT INTO members(room,person) VALUES(?,?) ON CONFLICT(room,person) DO NOTHING',actual,m);
+      if(m===user)await db.run('UPDATE members SET hidden=0 WHERE room=? AND person=?',actual,m);}
     await notify(db,type==='channel'?await everyone(db):members);
     return {id:actual};
   });
@@ -38,6 +40,24 @@ export async function updateRoom(user,id,body) {
     const r=await membership(db,id,user);
     let joined=null;
     const allowed=['favorite','archived','pinned','muted'];
+    if(body.key==='clear'||body.key==='delete-chat'){
+      await db.run('INSERT INTO hidden_messages(msg,person) SELECT id,? FROM messages WHERE room=? ON CONFLICT(msg,person) DO NOTHING',user,id);
+      await db.run('DELETE FROM stars WHERE person=? AND msg IN (SELECT id FROM messages WHERE room=?)',user,id);
+      const most=await db.one('SELECT MAX(seq) AS n FROM messages WHERE room=?',id);
+      await db.run('UPDATE members SET last_read=?,hidden=? WHERE room=? AND person=?',most?.n||0,Number(body.key==='delete-chat'),id,user);
+      await notify(db,[user]);return;
+    }
+    if(body.key==='block'&&r.kind==='direct'&&typeof body.value==='boolean'){
+      const peer=await db.one('SELECT person FROM members WHERE room=? AND person<>?',id,user);if(!peer)problem(404,'missing');
+      if(body.value)await db.run('INSERT INTO blocks(person,target) VALUES(?,?) ON CONFLICT(person,target) DO NOTHING',user,peer.person);
+      else await db.run('DELETE FROM blocks WHERE person=? AND target=?',user,peer.person);
+      await notify(db,[user]);return;
+    }
+    if(body.key==='unread'){
+      const target=await db.one('SELECT MAX(seq) AS seq FROM messages WHERE room=? AND sender<>? AND deleted=0',id,user);
+      if(target?.seq){const n=target.seq-1;await db.run('UPDATE members SET last_read=CASE WHEN last_read>? THEN ? ELSE last_read END WHERE room=? AND person=?',n,n,id,user);}
+      await notify(db,[user]);return;
+    }
     if(allowed.includes(body.key)&&typeof body.value==='boolean'){
       await db.run('UPDATE members SET '+body.key+'=? WHERE person=? AND room=?',Number(body.value),user,id);
       await notify(db,[user]); return;
@@ -127,17 +147,19 @@ export async function sendMessage(user,b) {
       const src=await db.one('SELECT m.* FROM messages m JOIN members u ON u.room=m.room WHERE m.id=? AND u.person=? AND m.deleted=0 AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.msg=m.id AND h.person=u.person)',b.forward,user);want(src);
       return insertMessage(db,user,b.room,client,src.body,src.file_id,null,true);
     }
+    await db.run('UPDATE members SET hidden=0 WHERE room=?',b.room);
     let fileId=null;
     if(file){fileId=randomUUID();await db.run('INSERT INTO files(id,name,mime,size,encoded) VALUES(?,?,?,?,?)',fileId,file.name,file.mime,file.size,file.encoded);}
     return insertMessage(db,user,b.room,client,body,fileId,b.reply||null,false);
   });
 }
 const fileCols='f.id AS fid,f.name AS fname,f.mime AS fmime,f.size AS fsize';
-export async function messages(user,room,options={}) {
+export async function messages(user,room,options={},token='') {
   return read(async db=>{
     const clauses=['u.person=?','NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.msg=m.id AND h.person=u.person)'];const args=[user];
-    if(room){await membership(db,room,user);clauses.push('m.room=?');args.push(room);}
+    if(room){const member=await membership(db,room,user);if(member.locked&&!await db.one('SELECT room FROM room_unlocks WHERE person=? AND room=? AND session_token=? AND expires>?',user,room,token,Date.now()))problem(423,'locked');clauses.push('m.room=?');args.push(room);}
     else if(!options.starred) problem(400,'invalid');
+    if(!room){clauses.push('(u.locked=0 OR EXISTS(SELECT 1 FROM room_unlocks ru WHERE ru.person=u.person AND ru.room=m.room AND ru.session_token=? AND ru.expires>?))');args.push(token,Date.now());}
     if(options.before){clauses.push('m.seq<?');args.push(Number(options.before)||0);}
     if(options.search){clauses.push('LOWER(m.body) LIKE ?');args.push('%'+String(options.search).toLowerCase().slice(0,200)+'%');}
     if(options.starred){clauses.push('EXISTS(SELECT 1 FROM stars s WHERE s.msg=m.id AND s.person=?)');args.push(user);}
@@ -217,8 +239,35 @@ export async function markRead(user,id,through) {
     }
   });
 }
-export async function getFile(user,id) {
+export async function getFile(user,id,token='') {
   return read(async db=>{
-    const f=await db.one('SELECT f.* FROM files f WHERE f.id=? AND EXISTS(SELECT 1 FROM messages m JOIN members u ON u.room=m.room WHERE m.file_id=f.id AND u.person=? AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.msg=m.id AND h.person=u.person))',id,user);want(f);return f;
+    const f=await db.one('SELECT f.* FROM files f WHERE f.id=? AND EXISTS(SELECT 1 FROM messages m JOIN members u ON u.room=m.room WHERE m.file_id=f.id AND u.person=? AND (u.locked=0 OR EXISTS(SELECT 1 FROM room_unlocks ru WHERE ru.person=u.person AND ru.room=m.room AND ru.session_token=? AND ru.expires>?)) AND NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.msg=m.id AND h.person=u.person))',id,user,token,Date.now());want(f);return f;
+  });
+}
+
+// Workspace-wide search is scoped by membership, never by a client-provided user ID.
+export async function searchWorkspace(user,query,kind='all',before=0,token=''){
+  const q=String(query||'').trim().slice(0,160).toLocaleLowerCase();
+  const allowed=['all','photos','videos','gifs','links','documents'];
+  if(!allowed.includes(kind))problem(400,'invalid');
+  if(!q && kind==='all')return {items:[],more:false};
+  return read(async db=>{
+    const clauses=['u.person=?','m.deleted=0','m.system=0',
+      '(u.locked=0 OR EXISTS(SELECT 1 FROM room_unlocks ru WHERE ru.person=u.person AND ru.room=m.room AND ru.session_token=? AND ru.expires>?))',
+      'NOT EXISTS(SELECT 1 FROM hidden_messages h WHERE h.msg=m.id AND h.person=u.person)'];
+    const args=[user,token,Date.now()];
+    if(q){clauses.push("(LOWER(m.body) LIKE ? OR LOWER(COALESCE(f.name,'')) LIKE ?)");args.push('%'+q+'%','%'+q+'%');}
+    if(kind==='photos')clauses.push("f.mime LIKE 'image/%' AND f.mime<>'image/gif'");
+    if(kind==='gifs')clauses.push("f.mime='image/gif'");
+    if(kind==='videos')clauses.push("f.mime LIKE 'video/%'");
+    if(kind==='documents')clauses.push("f.mime IS NOT NULL AND f.mime NOT LIKE 'image/%' AND f.mime NOT LIKE 'video/%' AND f.mime NOT LIKE 'audio/%'");
+    if(kind==='links')clauses.push("(m.body LIKE '%https://%' OR m.body LIKE '%http://%')");
+    const cursor=Number(before);
+    if(Number.isSafeInteger(cursor)&&cursor>0){clauses.push('m.seq<?');args.push(cursor);}
+    const rows=await db.all(`SELECT m.id,m.seq,m.room,m.sender,m.body,m.created,f.id AS file_id,f.name AS file_name,f.mime AS file_mime,f.size AS file_size
+      FROM messages m JOIN members u ON u.room=m.room LEFT JOIN files f ON f.id=m.file_id
+      WHERE ${clauses.join(' AND ')} ORDER BY m.seq DESC LIMIT 41`,...args);
+    return {more:rows.length>40,items:rows.slice(0,40).map(x=>({id:x.id,seq:x.seq,room:x.room,sender:x.sender,body:x.body,created:x.created,
+      file:x.file_id?{id:x.file_id,name:x.file_name,type:x.file_mime,size:x.file_size}:null}))};
   });
 }

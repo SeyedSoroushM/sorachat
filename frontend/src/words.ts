@@ -235,5 +235,34 @@ Participants|شرکت‌کنندگان|المشاركون
 No one has read this yet.|هنوز کسی این پیام را نخوانده است.|لم يقرأ أحد هذه الرسالة بعد.
 Signed out|از حساب خارج شدید|تم تسجيل الخروج
 Unknown error|عملیات انجام نشد|تعذر إكمال العملية
+Chat preview|پیش‌نمایش گفتگو|معاينة الدردشة
+Open chat|باز کردن گفتگو|فتح الدردشة
+Adjust profile photo|تنظیم تصویر پروفایل|ضبط صورة الملف الشخصي
+Profile photo|تصویر پروفایل|صورة الملف الشخصي
+Zoom|بزرگ‌نمایی|تكبير
+Reset|بازنشانی|إعادة ضبط
+Rotate|چرخاندن|تدوير
+Recent searches|جستجوهای اخیر|عمليات البحث الأخيرة
+Clear all|پاک کردن همه|مسح الكل
+Messages and files|پیام‌ها و فایل‌ها|الرسائل والملفات
+People and chats|مخاطبان و گفتگوها|الأشخاص والدردشات
+All results|همه نتایج|جميع النتائج
+Reply to status|پاسخ به وضعیت|الرد على الحالة
+GIFs|گیف‌ها|صور GIF
+Photos|عکس‌ها|الصور
+Videos|ویدئوها|مقاطع الفيديو
+Documents|اسناد|المستندات
+Sticker|استیکر|ملصق
+Locked chat|گفتگوی قفل‌شده|دردشة مقفلة
+Lock chat|قفل گفتگو|قفل الدردشة
+Unlock chat|بازکردن قفل گفتگو|فتح قفل الدردشة
+Unlock permanently|برداشتن قفل گفتگو|إزالة قفل الدردشة
+Clear chat|پاک‌کردن گفتگو|مسح الدردشة
+Delete chat|حذف گفتگو|حذف الدردشة
+Block contact|مسدودکردن مخاطب|حظر جهة الاتصال
+Unblock|رفع مسدودی|إلغاء الحظر
+Enter your account password to protect this conversation.|برای حفاظت از گفتگو، رمز عبور حساب خود را وارد کنید.|أدخل كلمة مرور حسابك لحماية هذه الدردشة.
+This action only affects your account.|این عملیات فقط بر حساب شما اثر می‌گذارد.|يؤثر هذا الإجراء على حسابك فقط.
+Confirm|تأیید|تأكيد
 `;
 export const words:Record<string,string[]> = Object.fromEntries(rows.trim().split('\n').map(row=>{const [key,fa,ar]=row.split('|');return [key,[fa,ar]];}));

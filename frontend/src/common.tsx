@@ -6,7 +6,7 @@ import type {DeviceChoice,Theme} from './lang';
 import type {Dialog,Snapshot,Room,Person,Tab,Message} from './model';
 export type Actions={
   data:Snapshot;tab:Tab;active:string|null;revision:number;connected:boolean;
-  dialog:(d:Dialog|null)=>void;view:(tab:Tab)=>void;openRoom:(id:string,quote?:Message)=>void;refresh:()=>Promise<void>;
+  dialog:(d:Dialog|null)=>void;view:(tab:Tab)=>void;openRoom:(id:string,quote?:Message,skipLock?:boolean)=>void;refresh:()=>Promise<void>;
   run:(fn:()=>Promise<unknown>)=>Promise<boolean>;say:(msg:string)=>void;startCall:(room:string,video:boolean)=>Promise<void>;
 };
 export const Context=createContext<Actions|null>(null);

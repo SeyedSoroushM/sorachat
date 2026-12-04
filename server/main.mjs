@@ -8,9 +8,9 @@ import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from './vendor/ws/wrapper.mjs';
 import { root,read,write,initialize,notify,audience,everyone } from './store.mjs';
-import { cookie,identity,login,throttle,addAccount,resetAccount,newPassword,changeOwn,bootstrapAdmin,problem } from './auth.mjs';
-import { membership,createRoom,updateRoom,follow,messages,sendMessage,actMessage,delivered,markRead,getFile,attachmentLimit } from './messaging.mjs';
-import { snapshot,updateProfile,story,storyAction,collection,startCall,callAction,callView } from './workspace.mjs';
+import { cookie,identity,login,throttle,addAccount,resetAccount,newPassword,changeOwn,bootstrapAdmin,verifyOwnPassword,problem } from './auth.mjs';
+import { searchWorkspace, membership,createRoom,updateRoom,follow,messages,sendMessage,actMessage,delivered,markRead,getFile,attachmentLimit } from './messaging.mjs';
+import { storyReply, snapshot,updateProfile,story,storyAction,collection,startCall,callAction,callView } from './workspace.mjs';
 import { initializePush,pushEndpoint,pushRoom,pushSecurity,testPush } from './push.mjs';
 
 const publicDir=path.join(root,'frontend/dist');
@@ -98,16 +98,21 @@ async function handler(req,res) {
       res.setHeader('Set-Cookie',cookieHeader('',0));return result(res,{ok:true});
     }
     if(method==='GET'||method==='HEAD'){
-      if(p==='/api/bootstrap')return result(res,await snapshot(id,pushKey));
-      if(p==='/api/messages')return result(res,await messages(id,url.searchParams.get('room'),Object.fromEntries(url.searchParams)));
-      if(p==='/api/starred')return result(res,await messages(id,null,{...Object.fromEntries(url.searchParams),starred:true}));
+      if(p==='/api/bootstrap')return result(res,await snapshot(id,pushKey,token));
+      if(p==='/api/messages')return result(res,await messages(id,url.searchParams.get('room'),Object.fromEntries(url.searchParams),token));
+      if(p==='/api/search')return result(res,await searchWorkspace(id,url.searchParams.get('q'),url.searchParams.get('kind')||'all',url.searchParams.get('before'),token));
+      if(p==='/api/starred')return result(res,await messages(id,null,{...Object.fromEntries(url.searchParams),starred:true},token));
       if(p==='/api/sessions')return result(res,await read(db=>db.all('SELECT token,agent,last_seen,CASE WHEN token=? THEN 1 ELSE 0 END AS current FROM sessions WHERE person=? AND expires>? ORDER BY last_seen DESC',token,id,Date.now())));
       if(p==='/api/security-alerts')return result(res,await read(db=>db.all('SELECT id,agent,created,seen FROM security_alerts WHERE person=? AND session_token=? ORDER BY created DESC LIMIT 50',id,token)));
       if(p.startsWith('/api/files/')){
-        const f=await getFile(id,p.slice(11));return mediaBytes(req,res,Buffer.from(f.encoded,'base64'),f.mime,f.name);
+        const f=await getFile(id,p.slice(11),token);return mediaBytes(req,res,Buffer.from(f.encoded,'base64'),f.mime,f.name);
       }
       if(p.startsWith('/api/avatar/')){
         const a=await read(db=>db.one('SELECT avatar FROM people WHERE id=?',p.slice(12)));return pictureResponse(req,res,a?.avatar);
+      }
+      if(p.startsWith('/api/status-video/')){
+        const v=await read(db=>db.one('SELECT f.* FROM stories s JOIN files f ON f.id=s.video_id JOIN people p ON p.id=s.author WHERE s.id=? AND s.expires>? AND p.enabled=1',p.slice(18),Date.now()));
+        if(!v)problem(404,'missing');return mediaBytes(req,res,Buffer.from(v.encoded,'base64'),v.mime,v.name);
       }
       if(p.startsWith('/api/status-photo/')){
         const s=await read(db=>db.one('SELECT s.picture FROM stories s JOIN people p ON p.id=s.author WHERE s.id=? AND s.expires>? AND p.enabled=1',p.slice(18),Date.now()));return pictureResponse(req,res,s?.picture);
@@ -115,13 +120,16 @@ async function handler(req,res) {
       problem(404,'missing');
     }
     if(method!=='POST')problem(405,'invalid');
-    const b=await json(req,p==='/api/messages'?Math.ceil(attachmentLimit*4/3)+64000:['/api/profile','/api/statuses'].includes(p)?520000:64000);
+    const b=await json(req,(p==='/api/messages'||/\/api\/statuses\/[^/]+\/reply$/.test(p))?Math.ceil(attachmentLimit*4/3)+64000:p==='/api/statuses'?Math.ceil(Math.min(attachmentLimit,4*1024*1024)*4/3)+64000:p==='/api/profile'?520000:64000);
     if(p==='/api/rooms'){const room=await createRoom(id,b);if(b.kind==='group')await pushRoom(room.id,id,'member').catch(e=>console.warn('Group push:',e.message));return result(res,room,201);}
     if(p==='/api/messages'){
       await throttle('messages:'+id,150,60000);
       const msg=await sendMessage(id,b);
       if(msg.created)await pushRoom(b.room,id).catch(e=>console.warn('Message push:',e.message));
       return result(res,msg,201);
+    }
+    if(p==='/api/calls/read'){
+      await write(async db=>{await db.run('INSERT INTO call_reads(person,through_time) VALUES(?,?) ON CONFLICT(person) DO UPDATE SET through_time=excluded.through_time',id,Date.now());await notify(db,[id]);});return result(res);
     }
     if(p==='/api/read-all'){
       await write(async db=>{
@@ -171,12 +179,23 @@ async function handler(req,res) {
     if(area==='calls'&&act)return result(res,await callAction(id,key,act,b));
     if(area==='messages'&&key)return result(res,await actMessage(id,key,b));
     if(area==='rooms'&&key){
+      if(['lock','unlock'].includes(act)){
+        await verifyOwnPassword(id,b.password);
+        await write(async db=>{const member=await db.one('SELECT room FROM members WHERE room=? AND person=?',key,id);if(!member)problem(404,'missing');
+          if(act==='lock'){await db.run('UPDATE members SET locked=? WHERE room=? AND person=?',Number(b.locked===true),key,id);await db.run('DELETE FROM room_unlocks WHERE room=? AND person=?',key,id);}
+          else{const locked=await db.one('SELECT locked FROM members WHERE room=? AND person=?',key,id);if(!locked?.locked)problem(400,'invalid');
+            await db.run('INSERT INTO room_unlocks(person,room,session_token,expires) VALUES(?,?,?,?) ON CONFLICT(person,room,session_token) DO UPDATE SET expires=excluded.expires',id,key,token,Date.now()+30*60000);}
+          await notify(db,[id]);});return result(res);
+      }
       if(act==='follow')return result(res,await follow(id,key,b.follow===true));
       const updated=await updateRoom(id,key,b);
       if(updated?.joined)await pushRoom(key,id,'member').catch(e=>console.warn('Member push:',e.message));
       return result(res,updated);
     }
-    if(area==='statuses'&&key)return result(res,await storyAction(id,key,b.action));
+    if(area==='statuses'&&key){
+      if(act==='reply'){const reply=await storyReply(id,key,b);await pushRoom(reply.room,id).catch(e=>console.warn('Story reply push:',e.message));return result(res,reply);}
+      return result(res,await storyAction(id,key,b.action,b.value));
+    }
     if(area==='lists'&&key){await write(async db=>{await db.run('DELETE FROM lists WHERE id=? AND person=?',key,id);await notify(db,[id]);});return result(res);}
     if(area==='admin'){
       if(!user.admin)problem(403,'notAllowed');
@@ -219,7 +238,10 @@ async function maintain(){
   try{await write(async db=>{
     const t=Date.now();
     await db.run('DELETE FROM events WHERE created<?',t-600000);await db.run('DELETE FROM throttles WHERE until_at<?',t);
-    await db.run('DELETE FROM sessions WHERE expires<?',t);await db.run('DELETE FROM stories WHERE expires<=?',t);
+    await db.run('DELETE FROM sessions WHERE expires<?',t);
+    const expiredVideos=await db.all('SELECT video_id FROM stories WHERE expires<=? AND video_id IS NOT NULL',t);
+    await db.run('DELETE FROM stories WHERE expires<=?',t);
+    for(const video of expiredVideos)await db.run('DELETE FROM files WHERE id=?',video.video_id);
     const calls=await db.all('UPDATE calls SET ended=1 WHERE ended=0 AND (touched<? OR (had_peer=0 AND started<?)) RETURNING *',t-95000,t-90000);
     for(const row of calls){const call=callView(row);await notify(db,call.invited,{type:'call',call});}
     for(const s of sockets){

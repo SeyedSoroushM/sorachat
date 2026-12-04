@@ -16,13 +16,13 @@ export function MediaFile({file}:{file:NonNullable<Message['file']>}){
   return <a className="doc-file" href={url} download={file.name}><FileText size={28}/><span><b>{file.name}</b><small>{count(Math.ceil(file.size/1024))} KB</small></span><ArrowDownToLine size={17}/></a>;
 }
 function Bubble({m,group,open}:{m:Message;group:boolean;open:()=>void}){
-  const {data}=useApp(),mine=m.sender===data.me.id, timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),point=useRef([0,0]);
+  const {data}=useApp(),mine=m.sender===data.me.id, timer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),point=useRef([0,0]),[pressing,setPressing]=useState(false);
   useEffect(()=>()=>clearTimeout(timer.current),[]);
   const recipients=data.rooms.find(r=>r.id===m.room)?.members.filter(id=>id!==m.sender)||[];
   const readAll=recipients.every(id=>m.readBy.includes(id)), deliveredAll=recipients.every(id=>m.deliveredTo.includes(id));
   const name=(id:string)=>data.people.find(p=>p.id===id)?.name||'';
   if(m.system)return <div className="system-line"><span>{memberJoinText(name(m.sender),data.rooms.find(r=>r.id===m.room)?.title||t('the group'))}</span></div>;
-  return <div className={'msg-line '+(mine?'mine':'theirs')}><article className={'bubble '+(m.file?'has-file':'')} data-message-id={m.id} tabIndex={0} onContextMenu={e=>{e.preventDefault();open();}} onPointerDown={e=>{if(e.pointerType!=='touch')return;point.current=[e.clientX,e.clientY];timer.current=setTimeout(open,480);}} onPointerMove={e=>{if(Math.hypot(e.clientX-point.current[0],e.clientY-point.current[1])>9)clearTimeout(timer.current);}} onPointerUp={()=>clearTimeout(timer.current)} onPointerCancel={()=>clearTimeout(timer.current)} onKeyDown={e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();open();}}}>
+  return <div className={'msg-line '+(mine?'mine':'theirs')}><article className={'bubble '+(m.file?'has-file ':'')+(pressing?'pressing':'')} data-message-id={m.id} tabIndex={0} onContextMenu={e=>{e.preventDefault();open();}} onDragStart={e=>e.preventDefault()} onPointerDown={e=>{if(e.pointerType!=='touch'&&e.pointerType!=='pen')return;point.current=[e.clientX,e.clientY];setPressing(true);timer.current=setTimeout(()=>{if(navigator.vibrate)navigator.vibrate(8);open();setPressing(false);},460);}} onPointerMove={e=>{if(Math.hypot(e.clientX-point.current[0],e.clientY-point.current[1])>9){clearTimeout(timer.current);setPressing(false);}}} onPointerUp={()=>{clearTimeout(timer.current);setPressing(false);}} onPointerCancel={()=>{clearTimeout(timer.current);setPressing(false);}} onKeyDown={e=>{if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){e.preventDefault();open();}}}>
     {group&&!mine&&<b className="sender-name">{name(m.sender)}</b>}
     {m.forwarded&&!m.deleted&&<small className="forwarded"><Forward size={13}/>{t('Forwarded')}</small>}
     {m.quote&&!m.deleted&&<blockquote><b>{name(m.quote.sender)}</b><span dir="auto">{m.quote.deleted?t('This message was deleted'):m.quote.body||t('Document')}</span></blockquote>}
