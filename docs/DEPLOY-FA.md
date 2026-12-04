@@ -28,7 +28,7 @@ export SORA_ORIGIN=https://chat.example.com
 export SORA_DATA_DIR=/var/lib/sorachat
 export HOST=127.0.0.1
 export PORT=5080
-node scripts/account.mjs create soraadmin "مدیر سامانه" --admin
+node scripts/account.mjs create localops01 "مسئول سرویس" --admin
 node server/main.mjs
 ```
 
