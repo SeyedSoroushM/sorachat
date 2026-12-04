@@ -1,0 +1,20 @@
+[Unit]
+Description=SoraChat workspace
+After=network.target
+[Service]
+User=sorachat
+Group=sorachat
+WorkingDirectory=/opt/sorachat
+ExecStart=/usr/bin/node /opt/sorachat/server/main.mjs
+Environment=HOST=127.0.0.1
+Environment=PORT=5080
+Environment=SORA_DATA_DIR=/var/lib/sorachat
+Environment=SORA_TRUST_PROXY=1
+EnvironmentFile=/etc/sorachat.env
+StateDirectory=sorachat
+StateDirectoryMode=0700
+UMask=0077
+Restart=on-failure
+NoNewPrivileges=true
+[Install]
+WantedBy=multi-user.target

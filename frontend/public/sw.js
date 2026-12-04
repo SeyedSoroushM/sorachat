@@ -1,0 +1,39 @@
+const cacheName='sorachat-workspace-2-__BUILD__';
+const assets=['/','/appearance.js','/assets/app.js','/assets/app.css','/assets/fonts/Vazir.woff2','/icon.svg','/icon-192.png','/icon-512.png','/wallpaper.svg','/night.svg','/manifest.webmanifest'];
+self.addEventListener('install',e=>{e.waitUntil(caches.open(cacheName).then(cache=>cache.addAll(assets)).then(()=>self.skipWaiting()));});
+self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k.startsWith('sorachat-')&&k!==cacheName).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));});
+self.addEventListener('fetch',e=>{
+  const u=new URL(e.request.url);
+  if(e.request.method!=='GET'||u.origin!==location.origin||!assets.includes(u.pathname))return;
+  e.respondWith(caches.open(cacheName).then(async cache=>(await cache.match(u.pathname))||fetch(e.request)));
+});
+const roomId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:'';
+const phrases={
+  en:{message:'New message',call:'Incoming call',test:'Test notification received'},
+  fa:{message:'پیام جدید',call:'تماس ورودی',test:'اعلان آزمایشی دریافت شد'},
+  ar:{message:'رسالة جديدة',call:'مكالمة واردة',test:'تم استلام الإشعار التجريبي'}
+};
+self.addEventListener('message',e=>{
+  const lang=e.data?.language;
+  if(Object.hasOwn(phrases,lang))e.waitUntil(caches.open('sora-device').then(c=>c.put('/notification-language',new Response(lang))));
+});
+self.addEventListener('push',e=>{
+  e.waitUntil((async()=>{
+    let payload={};try{payload=e.data?.json()||{};}catch{}
+    const room=roomId(payload.room),type=['call','test'].includes(payload.type)?payload.type:'message';
+    const locale=await caches.open('sora-device').then(c=>c.match('/notification-language')).then(r=>r?.text()).catch(()=>null);
+    const strings=phrases[locale]||phrases[(self.navigator.language||'en').split('-')[0]]||phrases.en;
+    await self.registration.showNotification('SoraChat',{body:strings[type],icon:'/icon-192.png',badge:'/icon-192.png',tag:type+'-'+room,data:{room}});
+    if(type==='message'&&self.navigator.setAppBadge)await self.navigator.setAppBadge().catch(()=>{});
+  })());
+});
+self.addEventListener('notificationclick',e=>{
+  e.notification.close();
+  const room=roomId(e.notification.data?.room);
+  e.waitUntil((async()=>{
+    const windows=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const client=windows.find(c=>new URL(c.url).origin===self.location.origin);
+    if(client){await client.focus();if(room)client.postMessage({openRoom:room});}
+    else await self.clients.openWindow(room?'/?room='+room:'/');
+  })());
+});

@@ -1,0 +1,9 @@
+data/
+.env
+*.sqlite*
+*.pem
+.netlify/
+/node_modules/
+
+.env.*
+!.env.example

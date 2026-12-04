@@ -1,0 +1,19 @@
+{
+  "name": "sorachat-workspace",
+  "private": true,
+  "version": "2.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "start": "node server/main.mjs",
+    "build": "node frontend/build-portable.mjs",
+    "accounts": "node scripts/account.mjs",
+    "test": "node --test tests/integration.mjs tests/push.mjs"
+  },
+  "dependencies": {
+    "@netlify/database": "2.0.3",
+    "pg": "8.23.1"
+  }
+}
