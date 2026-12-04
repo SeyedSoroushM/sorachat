@@ -57,3 +57,35 @@ html,body,#root{max-width:100%;overflow-x:clip}
 
 .chat-swipe .chat-row{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
 .message-action-menu,.message-action-menu *{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+
+/* Chat action trays are entirely invisible and inert until an intentional swipe.
+   No colored stripes bleed through the row at offset=0 (mobile or desktop). */
+.chat-swipe{overflow:hidden;isolation:isolate;touch-action:pan-y}
+.chat-swipe>.chat-line{margin:0;z-index:1;width:100%;border-radius:0;background:var(--mobile);touch-action:pan-y}
+.swipe-actions{width:164px;visibility:hidden;opacity:0;pointer-events:none;transition:opacity .12s ease;z-index:0}
+.chat-swipe.show-actions-right .swipe-right,.chat-swipe.show-actions-left .swipe-left{visibility:visible;opacity:1;pointer-events:auto}
+.swipe-actions button{width:50%;min-width:0;padding:5px 2px}
+.chat-swipe .chat-row{cursor:pointer;touch-action:pan-y;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
+.chat-swipe .chat-line .row-more{opacity:0;pointer-events:none;z-index:3;top:6px;right:9px;inset-inline-end:9px;display:grid;place-items:center;min-height:31px;min-width:31px}
+@media (hover:hover) and (pointer:fine){
+ .chat-swipe:not(.show-actions-right):not(.show-actions-left) .chat-line:hover .row-more,
+ .chat-swipe .chat-line .row-more:focus-visible{opacity:1;pointer-events:auto}
+}
+@media (hover:none),(pointer:coarse){.chat-swipe .chat-line .row-more{display:none!important}}
+@media(max-width:760px){.chat-swipe>.chat-line{margin:0;padding:0 12px}.chat-swipe{border-bottom:0}.chat-swipe>.chat-line .row-more{display:none}}
+.profile-avatar-trigger{display:inline-grid;place-items:center;flex:none;border-radius:50%;padding:0;cursor:zoom-in}
+.profile-avatar-trigger:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.profile-avatar-trigger>.avatar{width:66px;height:66px;font-size:24px}
+.avatar-viewer{animation:avatar-veil-in .18s ease-out}
+@keyframes avatar-veil-in{from{opacity:0}to{opacity:1}}
+.avatar-viewer header{min-height:62px}
+.avatar-viewer .avatar-full{cursor:zoom-out}
+.avatar-viewer .avatar-full img{cursor:grab;max-width:min(95vw,780px);max-height:80dvh}
+.avatar-viewer .avatar-full img:active{cursor:grabbing}
+@media(prefers-reduced-motion:reduce){.avatar-viewer{animation:none}}
+.peer-avatar-button{display:grid;place-items:center;flex:none;padding:0;border-radius:50%;cursor:zoom-in}
+.peer-name-button{flex:1;min-width:0;text-align:start;padding:0;display:flex;align-items:center}
+.peer-name-button>span{display:flex;flex-direction:column;min-width:0}
+.peer-name-button b,.peer-name-button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+.chat-swipe.dragging>.chat-line{transition:none!important;will-change:transform}
