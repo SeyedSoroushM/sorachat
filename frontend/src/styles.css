@@ -90,19 +90,25 @@ html,body,#root{max-width:100%;overflow-x:clip}
 
 .chat-swipe.dragging>.chat-line{transition:none!important;will-change:transform}
 
-/* Mobile viewport shell: the keyboard and tab bar share a single visual viewport.
-   Avoid fixing the tab bar to the layout viewport while the app uses 100dvh. */
+/* Installed iOS PWAs can report a shortened visualViewport even without a keyboard.
+   The resting app MUST occupy the full dynamic viewport; using the raw visualViewport
+   unconditionally double-counts the bottom system reservation and leaves a black gap. */
 @media (max-width:760px) {
   html,body,#root {height:100%;width:100%;overflow:hidden;overscroll-behavior:none;background:var(--mobile)}
   .app {
-    position:fixed;top:var(--sora-visible-top,0px);left:0;right:0;bottom:auto;
-    height:var(--sora-visible-height,100dvh);max-height:var(--sora-visible-height,100dvh);
+    position:fixed;inset:0;
+    height:100dvh;max-height:none;
     width:100%;min-height:0;overflow:hidden;
+  }
+  /* Only the open keyboard can override the normal full-viewport geometry. */
+  .sora-keyboard-visible .app {
+    top:var(--sora-visible-top,0px);bottom:auto;
+    height:var(--sora-visible-height,100dvh);
   }
   .desk-grid {flex:1;min-height:0;height:auto;overflow:hidden}
   .sidebar,.content {height:100%;min-height:0;overflow:hidden}
   .side-scroll,.timeline {overscroll-behavior:contain}
-  /* The tabs belong to the app shell, not the browser layout viewport. */
+  /* Keep the tab bar inside the app; apply the home-indicator safe-area ONCE. */
   .mobile-tabs {position:absolute;bottom:max(8px,env(safe-area-inset-bottom));inset-inline:11px}
   .side-scroll {padding-bottom:calc(79px + env(safe-area-inset-bottom))}
   .thread-head {flex:0 0 calc(56px + env(safe-area-inset-top));position:relative;z-index:3}
@@ -110,7 +116,7 @@ html,body,#root{max-width:100%;overflow-x:clip}
   .compose-area {flex:0 0 auto;z-index:3}
   .composer textarea {font-size:16px}
   .sora-keyboard-visible .compose-area {padding-bottom:5px}
-  /* iOS may report a stale bottom safe-area inset while the keyboard is raised. */
+  /* iOS can report the old home-indicator inset after the keyboard appears. */
   .sora-keyboard-visible .thread-head {flex-shrink:0}
 }
 

@@ -43,35 +43,39 @@ function Workspace({initial}:{initial:Snapshot}){
   useEffect(()=>{if(!toast)return;const id=setTimeout(()=>setToast(''),4200);return()=>clearTimeout(id);},[toast]);
   useEffect(()=>{if(!banner)return;const id=setTimeout(()=>setBanner(null),6800);return()=>clearTimeout(id);},[banner]);
   useEffect(()=>{checkSecurity().catch(()=>{});},[checkSecurity]);
-  // Keep the entire mobile app shell on the same visual viewport as the iOS keyboard.
-  // Fixed tabs and the message composer must not independently follow 100dvh.
+  // In an installed iOS PWA, visualViewport.height can be shorter than the app's
+  // actual usable viewport even with the keyboard CLOSED. Never shrink the entire
+  // shell to that value at rest: the gap gets added below both tabs and composer.
+  // Switch to visualViewport geometry only while a real keyboard is open.
   useEffect(()=>{
     const root=document.documentElement, vv=window.visualViewport;
     if(!vv)return;
     let raf=0, baseline=0;
+    const reset=()=>{
+      root.style.removeProperty('--sora-visible-height');
+      root.style.removeProperty('--sora-visible-top');
+      root.classList.remove('sora-keyboard-visible');
+    };
     const update=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
-      const narrow=window.matchMedia('(max-width:760px)').matches;
-      if(!narrow){
-        root.style.removeProperty('--sora-visible-height');
-        root.style.removeProperty('--sora-visible-top');
-        root.classList.remove('sora-keyboard-visible');
-        return;
-      }
+      if(!window.matchMedia('(max-width:760px)').matches){reset();return;}
       const focus=document.activeElement;
       const editing=focus instanceof HTMLInputElement||focus instanceof HTMLTextAreaElement||focus instanceof HTMLSelectElement||!!focus?.closest('[contenteditable="true"]');
+      // Record the keyboard-free visual viewport, not a layout-viewport height
+      // that may include an iOS status-bar / home-indicator reservation.
       if(!editing)baseline=Math.round(vv.height);
-      if(!baseline)baseline=window.innerHeight;
-      const keyboard=editing&&(baseline-vv.height>110||window.innerHeight-vv.height>160);
-      root.style.setProperty('--sora-visible-height',Math.max(240,Math.round(vv.height))+'px');
+      if(!baseline)baseline=Math.round(vv.height);
+      const keyboard=editing&&vv.scale<=1.05&&(baseline-vv.height>110||window.innerHeight-vv.height>200);
+      if(!keyboard){reset();return;}
+      root.style.setProperty('--sora-visible-height',Math.max(180,Math.round(vv.height))+'px');
       root.style.setProperty('--sora-visible-top',Math.max(0,Math.round(vv.offsetTop))+'px');
-      root.classList.toggle('sora-keyboard-visible',keyboard);
+      root.classList.add('sora-keyboard-visible');
     });};
-    const orient=()=>{baseline=0;update();};
+    const orient=()=>{baseline=0;reset();update();};
     update();
     vv.addEventListener('resize',update);vv.addEventListener('scroll',update);
     window.addEventListener('resize',update);window.addEventListener('orientationchange',orient);
     window.addEventListener('pageshow',update);document.addEventListener('focusin',update);document.addEventListener('focusout',update);
-    return()=>{cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',orient);window.removeEventListener('pageshow',update);document.removeEventListener('focusin',update);document.removeEventListener('focusout',update);root.style.removeProperty('--sora-visible-height');root.style.removeProperty('--sora-visible-top');root.classList.remove('sora-keyboard-visible');};
+    return()=>{cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',orient);window.removeEventListener('pageshow',update);document.removeEventListener('focusin',update);document.removeEventListener('focusout',update);reset();};
   },[]);
   const refresh=useCallback(async()=>{
     if(inflight.current){again.current=true;return inflight.current;}
