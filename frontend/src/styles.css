@@ -66,7 +66,14 @@ html,body,#root{max-width:100%;overflow-x:clip}
 .chat-swipe.show-actions-right .swipe-right,.chat-swipe.show-actions-left .swipe-left{visibility:visible;opacity:1;pointer-events:auto}
 .swipe-actions button{width:50%;min-width:0;padding:5px 2px}
 .chat-swipe .chat-row{cursor:pointer;touch-action:pan-y;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none}
-.chat-swipe .chat-line .row-more{opacity:0;pointer-events:none;z-index:3;top:6px;right:9px;inset-inline-end:9px;display:grid;place-items:center;min-height:31px;min-width:31px}
+/* Keep the hover menu compact in both LTR and RTL. Mixing right with
+   inset-inline-end pins both edges in RTL and stretches an auto-width button. */
+.chat-swipe .chat-line .row-more{
+  opacity:0;pointer-events:none;z-index:3;top:6px;
+  inset-inline-start:auto;inset-inline-end:9px;
+  inline-size:32px;block-size:32px;min-inline-size:32px;max-inline-size:32px;
+  padding:0;display:grid;place-items:center;
+}
 @media (hover:hover) and (pointer:fine){
  .chat-swipe:not(.show-actions-right):not(.show-actions-left) .chat-line:hover .row-more,
  .chat-swipe .chat-line .row-more:focus-visible{opacity:1;pointer-events:auto}
