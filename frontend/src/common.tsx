@@ -45,4 +45,7 @@ export function Modal({title,onClose,children,wide=false}:{title:string;onClose:
 export function Appearance(){return <div className="pref-grid"><label>{t('Language')}<select value={language} onChange={e=>changeLanguage(e.target.value as DeviceChoice)}><option value="system">{t('System default')}</option><option value="fa">فارسی</option><option value="ar">العربية</option><option value="en">English</option></select></label><label>{t('Chat theme')}<select value={theme} onChange={e=>changeTheme(e.target.value as Theme)}><option value="system">{t('System default')}</option><option value="light">{t('Light')}</option><option value="dark">{t('Dark')}</option></select></label></div>;}
 export function Loading(){return <div className="loading"><LoaderCircle className="spin" size={27}/><span>{t('Loading')}</span></div>;}
 export function DialogClose(){const {dialog}=useApp();return <IconButton icon={X} label="Close" action={()=>dialog(null)}/>;}
-export const isMobile=()=>window.matchMedia('(max-width: 760px)').matches;
+// A phone in landscape can be wider than 760 CSS pixels. Keep the gesture,
+// history and read-receipt decisions aligned with the actual CSS mobile layout.
+export const mobileLayoutQuery='(max-width: 760px), (orientation: landscape) and (max-height: 600px) and (pointer: coarse)';
+export const isMobile=()=>window.matchMedia(mobileLayoutQuery).matches;

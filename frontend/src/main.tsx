@@ -3,7 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {Archive,ChevronLeft,CircleDashed,Ellipsis,Eye,EyeOff,KeyRound,MessageCircle,MessagesSquare,Phone,Radio,Settings,UsersRound,WifiOff,X} from 'lucide-react';
 import {useLocale,t} from './lang';
 import {api,errorText} from './api';
-import {Appearance,Avatar,Brand,Context,Empty,IconButton,Loading,isMobile} from './common';
+import {Appearance,Avatar,Brand,Context,Empty,IconButton,Loading,isMobile,mobileLayoutQuery} from './common';
 import type {Dialog,Message,Snapshot,Tab,SecurityAlert} from './model';
 import {shortDevice} from './presence';
 import {useCalls} from './calls';
@@ -57,7 +57,7 @@ function Workspace({initial}:{initial:Snapshot}){
       root.classList.remove('sora-keyboard-visible');
     };
     const update=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
-      if(!window.matchMedia('(max-width:760px)').matches){reset();return;}
+      if(!window.matchMedia(mobileLayoutQuery).matches){reset();return;}
       const focus=document.activeElement;
       const editing=focus instanceof HTMLInputElement||focus instanceof HTMLTextAreaElement||focus instanceof HTMLSelectElement||!!focus?.closest('[contenteditable="true"]');
       // Record the keyboard-free visual viewport, not a layout-viewport height
@@ -70,12 +70,18 @@ function Workspace({initial}:{initial:Snapshot}){
       root.style.setProperty('--sora-visible-top',Math.max(0,Math.round(vv.offsetTop))+'px');
       root.classList.add('sora-keyboard-visible');
     });};
-    const orient=()=>{baseline=0;reset();update();};
+    let orientationTimer:ReturnType<typeof setTimeout>|undefined;
+    const orient=()=>{
+      clearTimeout(orientationTimer);
+      baseline=0;reset();update();
+      // WKWebView may publish the final viewport geometry after orientationchange.
+      orientationTimer=setTimeout(update,160);
+    };
     update();
     vv.addEventListener('resize',update);vv.addEventListener('scroll',update);
     window.addEventListener('resize',update);window.addEventListener('orientationchange',orient);
     window.addEventListener('pageshow',update);document.addEventListener('focusin',update);document.addEventListener('focusout',update);
-    return()=>{cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',orient);window.removeEventListener('pageshow',update);document.removeEventListener('focusin',update);document.removeEventListener('focusout',update);reset();};
+    return()=>{clearTimeout(orientationTimer);cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',orient);window.removeEventListener('pageshow',update);document.removeEventListener('focusin',update);document.removeEventListener('focusout',update);reset();};
   },[]);
   const refresh=useCallback(async()=>{
     if(inflight.current){again.current=true;return inflight.current;}
