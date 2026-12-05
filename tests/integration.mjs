@@ -377,8 +377,10 @@ test('SoraChat using real HTTP, WebSocket and temporary SQLite', {timeout:60000}
     const get=route=>fetch(url+route);
     assert.equal((await get('/')).status,200);
     const manifest=await (await get('/manifest.webmanifest')).json();assert.equal(manifest.display,'standalone');assert.equal(manifest.name,'SoraChat');
-    const sw=await (await get('/sw.js')).text();assert.ok(!sw.includes('__BUILD__'));assert.ok(!sw.includes("'/api/"));
+    const sw=await (await get('/sw.js')).text();assert.ok(!sw.includes('__BUILD__'));
     const assets=JSON.parse(sw.match(/const assets=(\[[^\n]+?\]);/)[1].replaceAll("'",'"'));
+    assert.ok(assets.every(asset=>!asset.startsWith('/api/')),'private API responses must not be precached');
+    assert.match(sw,/!assets\.includes\(u\.pathname\)/,'service worker must bypass all non-asset fetches');
     for(const asset of assets){const r=await get(asset);assert.equal(r.status,200,asset);}
     const font=Buffer.from(await (await get('/assets/fonts/Vazir.woff2')).arrayBuffer());assert.equal(font.toString('ascii',0,4),'wOF2');
     const image=Buffer.from(await (await get('/icon-512.png')).arrayBuffer());assert.equal(image.readUInt32BE(16),512);

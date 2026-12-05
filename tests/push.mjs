@@ -41,5 +41,13 @@ test('worker displays a localized message and opens only a validated room on its
   await fire('push',{data:{json:()=>({type:'message',room,title:'bad\nname',preview:'hello\nthere',kind:'text'})}});
   assert.equal(notices.at(-1).title,'bad name');
   assert.equal(notices.at(-1).body,'hello there');
+  const senderId='a40055b8-77e2-42f3-807e-92f508d47daa';
+  const photoId='f1d8f194-1a55-4f4e-9fd5-d99656c4cb4b';
+  await fire('push',{data:{json:()=>({type:'message',room,title:'فاطمه',kind:'photo',senderAvatar:senderId,photoId})}});
+  assert.equal(notices.at(-1).icon,'/api/avatar/'+senderId);
+  assert.equal(notices.at(-1).image,'/api/files/'+photoId);
+  await fire('push',{data:{json:()=>({type:'message',room,title:'X',kind:'photo',senderAvatar:'https://evil.example/x',photoId:'../../secret'})}});
+  assert.equal(notices.at(-1).icon,'/icon-192.png');
+  assert.equal(notices.at(-1).image,undefined);
 
 });

@@ -90,19 +90,28 @@ html,body,#root{max-width:100%;overflow-x:clip}
 
 .chat-swipe.dragging>.chat-line{transition:none!important;will-change:transform}
 
-/* iOS PWA viewport containment: the list owns scrolling, never the document.
-   100dvh is used without a keyboard to keep the safe-area and bottom edge full-height. */
+/* Mobile viewport shell: the keyboard and tab bar share a single visual viewport.
+   Avoid fixing the tab bar to the layout viewport while the app uses 100dvh. */
 @media (max-width:760px) {
   html,body,#root {height:100%;width:100%;overflow:hidden;overscroll-behavior:none;background:var(--mobile)}
-  .app {position:fixed;inset:0;inset-block-end:auto;height:100dvh;max-height:100dvh;width:100%;min-height:0;overflow:hidden}
+  .app {
+    position:fixed;top:var(--sora-visible-top,0px);left:0;right:0;bottom:auto;
+    height:var(--sora-visible-height,100dvh);max-height:var(--sora-visible-height,100dvh);
+    width:100%;min-height:0;overflow:hidden;
+  }
   .desk-grid {flex:1;min-height:0;height:auto;overflow:hidden}
   .sidebar,.content {height:100%;min-height:0;overflow:hidden}
   .side-scroll,.timeline {overscroll-behavior:contain}
-  .thread-head {flex-shrink:0;position:relative;z-index:2}
-  .compose-area {flex-shrink:0;z-index:2}
+  /* The tabs belong to the app shell, not the browser layout viewport. */
+  .mobile-tabs {position:absolute;bottom:max(8px,env(safe-area-inset-bottom));inset-inline:11px}
+  .side-scroll {padding-bottom:calc(79px + env(safe-area-inset-bottom))}
+  .thread-head {flex:0 0 calc(56px + env(safe-area-inset-top));position:relative;z-index:3}
+  .timeline {flex:1 1 auto;min-height:0}
+  .compose-area {flex:0 0 auto;z-index:3}
   .composer textarea {font-size:16px}
-  .sora-keyboard-visible .app {top:var(--sora-keyboard-top,0px);height:var(--sora-keyboard-height,100dvh);max-height:var(--sora-keyboard-height,100dvh)}
   .sora-keyboard-visible .compose-area {padding-bottom:5px}
+  /* iOS may report a stale bottom safe-area inset while the keyboard is raised. */
+  .sora-keyboard-visible .thread-head {flex-shrink:0}
 }
 
 /* Optimistic sends occupy their own row immediately, without advancing read receipts. */

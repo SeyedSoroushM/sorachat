@@ -9,6 +9,7 @@ self.addEventListener('fetch',e=>{
 });
 const roomId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:'';
 const messageId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:'';
+const safeFileId=messageId;
 const safeText=(value,max)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max):'';
 const attachments={
   en:{photo:'📷 Sent a photo',video:'🎬 Sent a video',audio:'🎤 Sent a voice message',document:'📄 Sent a document'},
@@ -37,7 +38,16 @@ self.addEventListener('push',e=>{
     const kind=['photo','video','audio','document'].includes(payload.kind)?payload.kind:'text';
     const body=type==='message'?(kind==='text'?safeText(payload.preview,180)||strings.message:attachments[language][kind]):strings[type];
     const title=sender||'SoraChat';
-    await self.registration.showNotification(title,{body,icon:'/icon-192.png',badge:'/icon-192.png',tag:type+'-'+(messageId(payload.message)||room||'system'),data:{room}});
+    // Chromium may display a contact avatar and an expanded photo thumbnail.
+    // iOS Home Screen Web Push generally uses the PWA icon and ignores these options.
+    // Only same-origin, authenticated media endpoints built from validated IDs are used.
+    const senderAvatar=type==='message'?messageId(payload.senderAvatar):'';
+    const photoId=type==='message'&&kind==='photo'?safeFileId(payload.photoId):'';
+    await self.registration.showNotification(title,{
+      body,icon:senderAvatar?'/api/avatar/'+senderAvatar:'/icon-192.png',badge:'/icon-192.png',
+      ...(photoId?{image:'/api/files/'+photoId}:{}),
+      tag:type+'-'+(messageId(payload.message)||room||'system'),data:{room}
+    });
     if(type==='message'&&self.navigator.setAppBadge)await self.navigator.setAppBadge().catch(()=>{});
   })());
 });

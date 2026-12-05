@@ -51,8 +51,8 @@ const selection='SELECT p.endpoint,p.session_token,k.p256dh,k.auth FROM subscrip
 // A message's MIME is classified on the server: never send base64 attachments to push.
 async function messagePreview(room,messageId,sender){
   if(!messageId)return null;
-  const row=await read(db=>db.one(`SELECT p.name AS sender_name,r.title AS room_title,r.kind AS room_kind,
-    m.body AS message_body,f.mime AS mime
+  const row=await read(db=>db.one(`SELECT p.name AS sender_name,p.avatar_version AS avatar_version,r.title AS room_title,r.kind AS room_kind,
+    m.body AS message_body,f.mime AS mime,f.id AS file_id
     FROM messages m JOIN people p ON p.id=m.sender
     JOIN rooms r ON r.id=m.room LEFT JOIN files f ON f.id=m.file_id
     WHERE m.id=? AND m.room=? AND m.sender=?`,messageId,room,sender));
@@ -61,7 +61,9 @@ async function messagePreview(room,messageId,sender){
     row.mime?.startsWith('audio/')?'audio':row.mime?'document':'text';
   const preview=String(row.message_body||'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,180);
   const title=String(row.sender_name||'SoraChat').slice(0,80)+(row.room_kind==='group'?' · '+String(row.room_title||'Group').slice(0,60):'');
-  return {title,kind,preview};
+  return {title,kind,preview,
+    ...(row.avatar_version?{senderAvatar:sender}:{}),
+    ...(kind==='photo'&&row.file_id?{photoId:row.file_id}:{})};
 }
 
 export async function testPush(person,token,endpoint){

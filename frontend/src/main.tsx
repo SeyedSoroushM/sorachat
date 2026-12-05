@@ -28,7 +28,7 @@ function App(){
 function Workspace({initial}:{initial:Snapshot}){
   const [data,setData]=useState(initial),[tab,setTab]=useState<Tab>('chats'),[active,setActive]=useState<string|null>(null),[open,setOpen]=useState(false);
   const [dialog,setDialog]=useState<Dialog|null>(null),[connected,setConnected]=useState(false),[toast,setToast]=useState(''),[revision,setRev]=useState(0);
-  const [banner,setBanner]=useState<{room?:string;text:string}|null>(null);
+  const [banner,setBanner]=useState<{room?:string;text:string;sender?:string}|null>(null);
   const dataRef=useRef(data);dataRef.current=data;
   const checkSecurity=useCallback(async()=>{
     const alerts=await api<SecurityAlert[]>('/security-alerts');
@@ -43,27 +43,35 @@ function Workspace({initial}:{initial:Snapshot}){
   useEffect(()=>{if(!toast)return;const id=setTimeout(()=>setToast(''),4200);return()=>clearTimeout(id);},[toast]);
   useEffect(()=>{if(!banner)return;const id=setTimeout(()=>setBanner(null),6800);return()=>clearTimeout(id);},[banner]);
   useEffect(()=>{checkSecurity().catch(()=>{});},[checkSecurity]);
-  // On iOS the keyboard resizes the visual viewport, not necessarily 100dvh.
-  // Keep the installed app inside that viewport; reset when the keyboard closes.
+  // Keep the entire mobile app shell on the same visual viewport as the iOS keyboard.
+  // Fixed tabs and the message composer must not independently follow 100dvh.
   useEffect(()=>{
     const root=document.documentElement, vv=window.visualViewport;
     if(!vv)return;
-    let raf=0;
+    let raf=0, baseline=0;
     const update=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
       const narrow=window.matchMedia('(max-width:760px)').matches;
-      const keyboard=narrow&&window.innerHeight-vv.height>140;
-      if(keyboard){
-        root.style.setProperty('--sora-keyboard-height',Math.round(vv.height)+'px');
-        root.style.setProperty('--sora-keyboard-top',Math.round(vv.offsetTop)+'px');
-      }else{
-        root.style.removeProperty('--sora-keyboard-height');
-        root.style.removeProperty('--sora-keyboard-top');
+      if(!narrow){
+        root.style.removeProperty('--sora-visible-height');
+        root.style.removeProperty('--sora-visible-top');
+        root.classList.remove('sora-keyboard-visible');
+        return;
       }
+      const focus=document.activeElement;
+      const editing=focus instanceof HTMLInputElement||focus instanceof HTMLTextAreaElement||focus instanceof HTMLSelectElement||!!focus?.closest('[contenteditable="true"]');
+      if(!editing)baseline=Math.round(vv.height);
+      if(!baseline)baseline=window.innerHeight;
+      const keyboard=editing&&(baseline-vv.height>110||window.innerHeight-vv.height>160);
+      root.style.setProperty('--sora-visible-height',Math.max(240,Math.round(vv.height))+'px');
+      root.style.setProperty('--sora-visible-top',Math.max(0,Math.round(vv.offsetTop))+'px');
       root.classList.toggle('sora-keyboard-visible',keyboard);
     });};
-    update();vv.addEventListener('resize',update);vv.addEventListener('scroll',update);
-    window.addEventListener('resize',update);window.addEventListener('orientationchange',update);
-    return()=>{cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',update);root.style.removeProperty('--sora-keyboard-height');root.style.removeProperty('--sora-keyboard-top');root.classList.remove('sora-keyboard-visible');};
+    const orient=()=>{baseline=0;update();};
+    update();
+    vv.addEventListener('resize',update);vv.addEventListener('scroll',update);
+    window.addEventListener('resize',update);window.addEventListener('orientationchange',orient);
+    window.addEventListener('pageshow',update);document.addEventListener('focusin',update);document.addEventListener('focusout',update);
+    return()=>{cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',orient);window.removeEventListener('pageshow',update);document.removeEventListener('focusin',update);document.removeEventListener('focusout',update);root.style.removeProperty('--sora-visible-height');root.style.removeProperty('--sora-visible-top');root.classList.remove('sora-keyboard-visible');};
   },[]);
   const refresh=useCallback(async()=>{
     if(inflight.current){again.current=true;return inflight.current;}
@@ -82,7 +90,7 @@ function Workspace({initial}:{initial:Snapshot}){
         if(v.type==='security')checkSecurity().catch(()=>{});
         const snap=dataRef.current, room=snap.rooms.find(r=>r.id===v.room);
         if(!document.hidden&&room&&!room.muted&&v.sender!==snap.me.id&&v.type==='message')
-          setBanner({room:room.id,text:t('New message')+' · '+room.title.replace(/^$/,snap.people.find(p=>p.id===room.members.find(x=>x!==snap.me.id))?.name||'SoraChat')});
+          setBanner({room:room.id,sender:typeof v.sender==='string'?v.sender:undefined,text:t('New message')+' · '+(snap.people.find(p=>p.id===v.sender)?.name||room.title||'SoraChat')});
         if(!document.hidden&&room&&!room.muted&&v.type==='member'&&v.user!==snap.me.id)
           setBanner({room:room.id,text:t('New group member')+' · '+(snap.people.find(p=>p.id===v.user)?.name||room.title)});
         if(!['signal','typing'].includes(v.type))later();
@@ -146,7 +154,7 @@ function Workspace({initial}:{initial:Snapshot}){
     <Sidebar key={tab}/><main className={'content '+(showThread?'has-thread':'landing')}>{showThread?<Thread key={room.id} room={room} quoted={quoted} back={()=>{if(isMobile()&&history.state?.soraRoom)history.back();else setOpen(false);}}/>:<Empty icon={tab==='calls'?Phone:tab==='communities'?UsersRound:tab==='channels'?Radio:tab==='updates'?CircleDashed:MessageCircle} title={tab==='calls'?'Voice and video calls':tab==='communities'?'Communities':tab==='updates'?'Status':tab==='channels'?'Discover channels':'SoraChat'} description={tab==='communities'?'Bring related groups together in one place.':tab==='updates'?'Status updates disappear after 24 hours.':tab==='chats'?'Choose a chat or start a new conversation.':undefined}>{tab==='calls'&&<button className="primary" onClick={()=>setDialog({kind:'directory',mode:'call'})}>{t('New call')}</button>}</Empty>}</main></div>
     <nav className="mobile-tabs" aria-label={t('SoraChat')} style={{'--active-slot':mobile.findIndex(n=>n.id===tab||n.id==='updates'&&tab==='channels'||n.id==='chats'&&tab==='archived')} as React.CSSProperties}><span className="mobile-glass-indicator" aria-hidden="true"/>{mobile.map(n=><button type="button" className={(tab===n.id||n.id==='updates'&&tab==='channels'||n.id==='chats'&&tab==='archived'?'active':'')} key={n.id} onClick={()=>view(n.id)}>{n.id==='you'?<Avatar p={data.me} small/>:<n.i size={22} strokeWidth={1.8}/>}<span>{t(n.l)}</span>{n.id==='chats'&&unreadTotal>0&&<em className="tab-badge">{unreadTotal>99?'99+':unreadTotal}</em>}{n.id==='calls'&&missedCalls>0&&<em className="tab-badge">{missedCalls>99?'99+':missedCalls}</em>}</button>)}</nav></div>
     {dialog&&<Dialogs key={[dialog.kind,dialog.id,dialog.mode,dialog.message?.id].join('/')} value={dialog}/>}
-    {calls.overlay}{banner&&<button type="button" className="sora-notice" role="status" onClick={()=>{if(banner.room)openRoom(banner.room);else setDialog({kind:'security'});setBanner(null);}}><MessageCircle size={20}/><span>{banner.text}</span><X size={17}/></button>}{toast&&<div className="toast" role="status">{toast}<IconButton icon={X} label="Close" action={()=>setToast('')}/></div>}
+    {calls.overlay}{banner&&<button type="button" className="sora-notice" role="status" onClick={()=>{if(banner.room)openRoom(banner.room);else setDialog({kind:'security'});setBanner(null);}}>{banner.sender&&data.people.find(p=>p.id===banner.sender)?<Avatar p={data.people.find(p=>p.id===banner.sender)!} small/>:<MessageCircle size={20}/>}<span>{banner.text}</span><X size={17}/></button>}{toast&&<div className="toast" role="status">{toast}<IconButton icon={X} label="Close" action={()=>setToast('')}/></div>}
   </Context.Provider>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
