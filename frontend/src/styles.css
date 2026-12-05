@@ -89,3 +89,22 @@ html,body,#root{max-width:100%;overflow-x:clip}
 .peer-name-button b,.peer-name-button small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 
 .chat-swipe.dragging>.chat-line{transition:none!important;will-change:transform}
+
+/* iOS PWA viewport containment: the list owns scrolling, never the document.
+   100dvh is used without a keyboard to keep the safe-area and bottom edge full-height. */
+@media (max-width:760px) {
+  html,body,#root {height:100%;width:100%;overflow:hidden;overscroll-behavior:none;background:var(--mobile)}
+  .app {position:fixed;inset:0;inset-block-end:auto;height:100dvh;max-height:100dvh;width:100%;min-height:0;overflow:hidden}
+  .desk-grid {flex:1;min-height:0;height:auto;overflow:hidden}
+  .sidebar,.content {height:100%;min-height:0;overflow:hidden}
+  .side-scroll,.timeline {overscroll-behavior:contain}
+  .thread-head {flex-shrink:0;position:relative;z-index:2}
+  .compose-area {flex-shrink:0;z-index:2}
+  .composer textarea {font-size:16px}
+  .sora-keyboard-visible .app {top:var(--sora-keyboard-top,0px);height:var(--sora-keyboard-height,100dvh);max-height:var(--sora-keyboard-height,100dvh)}
+  .sora-keyboard-visible .compose-area {padding-bottom:5px}
+}
+
+/* Optimistic sends occupy their own row immediately, without advancing read receipts. */
+.outgoing-state{text-align:end;padding:0 13px 3px;color:var(--muted);font-size:11px}
+.outgoing-state.failed{color:#d36464}.outgoing-state.failed button{text-decoration:underline;color:inherit}

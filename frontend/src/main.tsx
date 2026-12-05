@@ -43,6 +43,28 @@ function Workspace({initial}:{initial:Snapshot}){
   useEffect(()=>{if(!toast)return;const id=setTimeout(()=>setToast(''),4200);return()=>clearTimeout(id);},[toast]);
   useEffect(()=>{if(!banner)return;const id=setTimeout(()=>setBanner(null),6800);return()=>clearTimeout(id);},[banner]);
   useEffect(()=>{checkSecurity().catch(()=>{});},[checkSecurity]);
+  // On iOS the keyboard resizes the visual viewport, not necessarily 100dvh.
+  // Keep the installed app inside that viewport; reset when the keyboard closes.
+  useEffect(()=>{
+    const root=document.documentElement, vv=window.visualViewport;
+    if(!vv)return;
+    let raf=0;
+    const update=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
+      const narrow=window.matchMedia('(max-width:760px)').matches;
+      const keyboard=narrow&&window.innerHeight-vv.height>140;
+      if(keyboard){
+        root.style.setProperty('--sora-keyboard-height',Math.round(vv.height)+'px');
+        root.style.setProperty('--sora-keyboard-top',Math.round(vv.offsetTop)+'px');
+      }else{
+        root.style.removeProperty('--sora-keyboard-height');
+        root.style.removeProperty('--sora-keyboard-top');
+      }
+      root.classList.toggle('sora-keyboard-visible',keyboard);
+    });};
+    update();vv.addEventListener('resize',update);vv.addEventListener('scroll',update);
+    window.addEventListener('resize',update);window.addEventListener('orientationchange',update);
+    return()=>{cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',update);root.style.removeProperty('--sora-keyboard-height');root.style.removeProperty('--sora-keyboard-top');root.classList.remove('sora-keyboard-visible');};
+  },[]);
   const refresh=useCallback(async()=>{
     if(inflight.current){again.current=true;return inflight.current;}
     const task=async()=>{do{again.current=false;try{const next=await api<Snapshot>('/bootstrap');if(current.current){setData(next);setRev(x=>x+1);}}catch(e){if(current.current&&(e as Error).message!=='signedOut')say(errorText((e as Error).message));}}while(again.current&&current.current);};

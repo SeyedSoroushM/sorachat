@@ -125,7 +125,7 @@ async function handler(req,res) {
     if(p==='/api/messages'){
       await throttle('messages:'+id,150,60000);
       const msg=await sendMessage(id,b);
-      if(msg.created)await pushRoom(b.room,id).catch(e=>console.warn('Message push:',e.message));
+      if(msg.created)await pushRoom(b.room,id,'message',msg.id).catch(e=>console.warn('Message push:',e.message));
       return result(res,msg,201);
     }
     if(p==='/api/calls/read'){

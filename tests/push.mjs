@@ -15,7 +15,7 @@ test('encrypted body matches the RFC 8291 Appendix A reference ciphertext',()=>{
 test('worker displays a localized message and opens only a validated room on its own origin',async()=>{
   const handlers={}, notices=[],urls=[];
   const room='cab3575c-5071-4492-a3a1-c831237d51d3';
-  const self={location:new URL('https://chat.soravira.ir/'),navigator:{language:'fa'},registration:{async showNotification(title,opts){notices.push(opts);}},
+  const self={location:new URL('https://chat.soravira.ir/'),navigator:{language:'fa'},registration:{async showNotification(title,opts){notices.push({title,...opts});}},
     clients:{async matchAll(){return [];},async openWindow(url){urls.push(url);}},addEventListener:(type,fn)=>handlers[type]=fn};
   vm.runInNewContext(await readFile(new URL('../frontend/dist/sw.js',import.meta.url),'utf8'),{self,URL,caches:{open:async()=>({match:async()=>null})}});
   async function fire(type,details){let waiting;handlers[type]({...details,waitUntil:p=>waiting=p});await waiting;}
@@ -28,4 +28,18 @@ test('worker displays a localized message and opens only a validated room on its
   await fire('push',{data:{json:()=>({type:'member',room})}});
   await fire('push',{data:{json:()=>({type:'security'})}});
   assert.deepEqual(notices.slice(-2).map(n=>n.body),['عضو جدید به گروه اضافه شد','ورود جدید به حساب شما']);
+  const another='d5708f6d-27b0-41e6-9a9b-716960ed66e2';
+  await fire('push',{data:{json:()=>({type:'message',room,message:another,title:'فاطمه',preview:'سلام خوبی؟',kind:'text'})}});
+  assert.equal(notices.at(-1).title,'فاطمه');
+  assert.equal(notices.at(-1).body,'سلام خوبی؟');
+  assert.equal(notices.at(-1).tag,'message-'+another);
+  for(const [kind,expected] of [['photo','📷 عکس ارسال کرد'],['video','🎬 ویدئو ارسال کرد'],['audio','🎤 پیام صوتی ارسال کرد'],['document','📄 سند ارسال کرد']]){
+    await fire('push',{data:{json:()=>({type:'message',room,message:another,title:'CEO',kind})}});
+    assert.equal(notices.at(-1).title,'CEO');
+    assert.equal(notices.at(-1).body,expected);
+  }
+  await fire('push',{data:{json:()=>({type:'message',room,title:'bad\nname',preview:'hello\nthere',kind:'text'})}});
+  assert.equal(notices.at(-1).title,'bad name');
+  assert.equal(notices.at(-1).body,'hello there');
+
 });

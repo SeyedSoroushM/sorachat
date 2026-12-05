@@ -8,6 +8,14 @@ self.addEventListener('fetch',e=>{
   e.respondWith(caches.open(cacheName).then(async cache=>(await cache.match(u.pathname))||fetch(e.request)));
 });
 const roomId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:'';
+const messageId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:'';
+const safeText=(value,max)=>typeof value==='string'?value.replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,max):'';
+const attachments={
+  en:{photo:'📷 Sent a photo',video:'🎬 Sent a video',audio:'🎤 Sent a voice message',document:'📄 Sent a document'},
+  fa:{photo:'📷 عکس ارسال کرد',video:'🎬 ویدئو ارسال کرد',audio:'🎤 پیام صوتی ارسال کرد',document:'📄 سند ارسال کرد'},
+  ar:{photo:'📷 أرسل صورة',video:'🎬 أرسل فيديو',audio:'🎤 أرسل رسالة صوتية',document:'📄 أرسل مستندًا'}
+};
+
 const phrases={
   en:{message:'New message',member:'New group member',security:'New sign-in to your account',call:'Incoming call',test:'Test notification received'},
   fa:{message:'پیام جدید',member:'عضو جدید به گروه اضافه شد',security:'ورود جدید به حساب شما',call:'تماس ورودی',test:'اعلان آزمایشی دریافت شد'},
@@ -23,7 +31,13 @@ self.addEventListener('push',e=>{
     const room=roomId(payload.room),type=['call','test','member','security'].includes(payload.type)?payload.type:'message';
     const locale=await caches.open('sora-device').then(c=>c.match('/notification-language')).then(r=>r?.text()).catch(()=>null);
     const strings=phrases[locale]||phrases[(self.navigator.language||'en').split('-')[0]]||phrases.en;
-    await self.registration.showNotification('SoraChat',{body:strings[type],icon:'/icon-192.png',badge:'/icon-192.png',tag:type+'-'+room,data:{room}});
+    const deviceLanguage=(self.navigator.language||'en').split('-')[0];
+    const language=Object.hasOwn(attachments,locale)?locale:Object.hasOwn(attachments,deviceLanguage)?deviceLanguage:'en';
+    const sender=type==='message'?safeText(payload.title,160):'';
+    const kind=['photo','video','audio','document'].includes(payload.kind)?payload.kind:'text';
+    const body=type==='message'?(kind==='text'?safeText(payload.preview,180)||strings.message:attachments[language][kind]):strings[type];
+    const title=sender||'SoraChat';
+    await self.registration.showNotification(title,{body,icon:'/icon-192.png',badge:'/icon-192.png',tag:type+'-'+(messageId(payload.message)||room||'system'),data:{room}});
     if(type==='message'&&self.navigator.setAppBadge)await self.navigator.setAppBadge().catch(()=>{});
   })());
 });
