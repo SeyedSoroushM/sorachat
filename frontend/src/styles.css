@@ -148,6 +148,8 @@ html,body,#root{max-width:100%;overflow-x:clip}
   .composer {min-height:40px;gap:clamp(4px,2vw,8px)}
   .composer>.icon {width:40px;height:40px;flex:none}
   .compose-input {min-height:40px}
+  /* Prevent iOS automatic focus zoom on mobile search inputs. */
+  .searchbox input,.global-input input,.thread-search input {font-size:16px!important}
   .composer textarea {font-size:16px}
   .channel-footer {padding-bottom:calc(13px + var(--safe-bottom))}
 }
