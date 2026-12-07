@@ -5,7 +5,16 @@ self.addEventListener('activate',e=>{e.waitUntil(caches.keys().then(keys=>Promis
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);
   if(e.request.method!=='GET'||u.origin!==location.origin||!assets.includes(u.pathname))return;
-  e.respondWith(caches.open(cacheName).then(async cache=>(await cache.match(u.pathname))||fetch(e.request)));
+  e.respondWith((async()=>{
+    const cache=await caches.open(cacheName);
+    try{
+      const response=await fetch(e.request,{cache:'no-store'});
+      if(response.ok)await cache.put(u.pathname,response.clone());
+      return response;
+    }catch{
+      return (await cache.match(u.pathname))||Response.error();
+    }
+  })());
 });
 const roomId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:'';
 const messageId=value=>typeof value==='string'&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(value)?value:'';
