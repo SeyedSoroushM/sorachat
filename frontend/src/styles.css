@@ -105,14 +105,14 @@ html,body,#root{max-width:100%;overflow-x:clip}
     --tab-height:62px;
     --tab-margin:clamp(12px,5.5vw,22px);
     /* The pill can overlap the top of the gesture inset; its buttons remain above the indicator. */
-    --tab-bottom:clamp(6px,calc(var(--safe-bottom) - 24px),10px);
-    --compose-bottom:clamp(8px,calc(var(--safe-bottom) - 22px),12px);
+    --tab-bottom:max(var(--tab-margin),calc(var(--safe-bottom) - 12px));
+    --compose-bottom:max(6px,calc(var(--safe-bottom) + 4px));
     --compose-margin:clamp(8px,4vw,16px);
     --header-height:55px;
-    position:fixed;inset:0;height:auto;min-height:0;overflow:hidden;
+    position:fixed;top:0;left:0;right:0;bottom:auto;height:100dvh;max-height:100dvh;width:100%;min-height:0;overflow:hidden;
   }
   .sora-keyboard-visible .app {
-    top:var(--sora-visible-top,0px);bottom:auto;height:var(--sora-visible-height);
+    top:var(--sora-visible-top,0px);bottom:auto;height:var(--sora-visible-height);max-height:var(--sora-visible-height);
     --compose-bottom:2px;
     --tab-bottom:4px;
   }
@@ -163,8 +163,8 @@ html,body,#root{max-width:100%;overflow-x:clip}
 @media (orientation:landscape) and (max-height:600px) and (pointer:coarse) {
   .app {
     --tab-height:48px;--tab-margin:12px;
-    --tab-bottom:4px;
-    --compose-margin:8px;--compose-bottom:4px;--header-height:46px;
+    --tab-bottom:max(4px,calc(var(--safe-bottom) - 12px));
+    --compose-margin:8px;--compose-bottom:max(3px,var(--safe-bottom));--header-height:46px;
   }
   .thread-head {
     padding-left:max(8px,env(safe-area-inset-left));
