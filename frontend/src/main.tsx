@@ -213,3 +213,129 @@ if('serviceWorker' in navigator&&window.isSecureContext)window.addEventListener(
     await registration.update();
   }catch{}
 });
+
+// SORA_VIEWPORT_DEBUG_BEGIN
+if(window.matchMedia('(max-width:760px)').matches){
+  window.addEventListener('load',()=>{
+    const panel=document.createElement('pre');
+    panel.id='sora-viewport-debug';
+
+    Object.assign(panel.style,{
+      position:'fixed',
+      top:'6px',
+      left:'6px',
+      zIndex:'2147483647',
+      margin:'0',
+      padding:'7px 8px',
+      maxWidth:'94vw',
+      background:'rgba(0,0,0,.82)',
+      color:'#00ff88',
+      font:'11px/1.3 monospace',
+      whiteSpace:'pre-wrap',
+      pointerEvents:'none',
+      borderRadius:'6px'
+    });
+
+    const probe=document.createElement('div');
+
+    Object.assign(probe.style,{
+      position:'fixed',
+      visibility:'hidden',
+      pointerEvents:'none',
+      paddingTop:'env(safe-area-inset-top)',
+      paddingBottom:'env(safe-area-inset-bottom)'
+    });
+
+    document.body.appendChild(probe);
+    document.body.appendChild(panel);
+
+    const n=(value:number|undefined|null)=>
+      typeof value==='number'
+        ? Math.round(value*10)/10
+        : null;
+
+    const update=()=>{
+      const vv=window.visualViewport;
+
+      const app=document.querySelector('.app') as HTMLElement|null;
+      const tabs=document.querySelector('.mobile-tabs') as HTMLElement|null;
+
+      const ar=app?.getBoundingClientRect();
+      const tr=tabs?.getBoundingClientRect();
+
+      const ac=app?getComputedStyle(app):null;
+      const tc=tabs?getComputedStyle(tabs):null;
+      const pc=getComputedStyle(probe);
+
+      const safeTop=parseFloat(pc.paddingTop)||0;
+      const safeBottom=parseFloat(pc.paddingBottom)||0;
+
+      const vvBottom=vv
+        ? vv.offsetTop+vv.height
+        : window.innerHeight;
+
+      const standalone=
+        window.matchMedia('(display-mode: standalone)').matches ||
+        (navigator as Navigator & {standalone?:boolean}).standalone===true;
+
+      panel.textContent=[
+        'SoraChat VIEWPORT DEBUG',
+        '-----------------------',
+        `standalone=${standalone}`,
+        `keyboardClass=${document.documentElement.classList.contains('sora-keyboard-visible')}`,
+        `dpr=${n(window.devicePixelRatio)}`,
+        '',
+        `screen=${screen.width}x${screen.height}`,
+        `avail=${screen.availWidth}x${screen.availHeight}`,
+        `inner=${window.innerWidth}x${window.innerHeight}`,
+        `docClient=${document.documentElement.clientWidth}x${document.documentElement.clientHeight}`,
+        '',
+        vv
+          ? `vv=${n(vv.width)}x${n(vv.height)} top=${n(vv.offsetTop)} scale=${n(vv.scale)}`
+          : 'vv=NONE',
+        `vvBottom=${n(vvBottom)}`,
+        '',
+        `safeTop=${n(safeTop)}`,
+        `safeBottom=${n(safeBottom)}`,
+        '',
+        ar
+          ? `app top=${n(ar.top)} bottom=${n(ar.bottom)} h=${n(ar.height)}`
+          : 'app=NONE',
+        ac
+          ? `app position=${ac.position} h=${ac.height} bottom=${ac.bottom}`
+          : '',
+        '',
+        tr
+          ? `tabs top=${n(tr.top)} bottom=${n(tr.bottom)} h=${n(tr.height)}`
+          : 'tabs=NONE',
+        tc
+          ? `tabs position=${tc.position} bottom=${tc.bottom}`
+          : '',
+        tr
+          ? `gap->inner=${n(window.innerHeight-tr.bottom)}`
+          : '',
+        tr
+          ? `gap->vv=${n(vvBottom-tr.bottom)}`
+          : '',
+        tr
+          ? `gap->screen=${n(screen.height-tr.bottom)}`
+          : '',
+        '',
+        `--tab-bottom=${ac?.getPropertyValue('--tab-bottom').trim()||'-'}`,
+        `--compose-bottom=${ac?.getPropertyValue('--compose-bottom').trim()||'-'}`,
+        `--visible-height=${getComputedStyle(document.documentElement).getPropertyValue('--sora-visible-height').trim()||'-'}`,
+        `--visible-top=${getComputedStyle(document.documentElement).getPropertyValue('--sora-visible-top').trim()||'-'}`
+      ].join('\n');
+    };
+
+    update();
+
+    window.addEventListener('resize',update);
+    window.addEventListener('orientationchange',update);
+    window.visualViewport?.addEventListener('resize',update);
+    window.visualViewport?.addEventListener('scroll',update);
+
+    setInterval(update,500);
+  },{once:true});
+}
+// SORA_VIEWPORT_DEBUG_END
