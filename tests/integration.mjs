@@ -93,7 +93,8 @@ test('SoraChat using real HTTP, WebSocket and temporary SQLite', {timeout:60000}
     const retry=randomUUID();
     const [first,again]=await Promise.all([post(alice,room,'سلام سازمان',{client:retry}),post(alice,room,'سلام سازمان',{client:retry})]);
     assert.equal(first.id,again.id);assert.notEqual(first.created,again.created);msg=first.id;
-    assert.equal((await wsBob.wait(e=>e.type==='message'&&e.id===msg)).room,room);
+    const liveMessage=await wsBob.wait(e=>e.type==='message'&&e.id===msg);
+    assert.equal(liveMessage.room,room);assert.equal(liveMessage.sender,alice.id);assert.equal(liveMessage.kind,'text');assert.equal(liveMessage.preview,'سلام سازمان');
     assert.equal((await history(bob,room)).length,1);await api(cara,'/messages?room='+room,undefined,404);
     await api(cara,'/messages',{room,client:randomUUID(),body:'test'},404);
     await api(bob,'/typing',{room});await wsAlice.wait(e=>e.type==='typing'&&e.user===bob.id);

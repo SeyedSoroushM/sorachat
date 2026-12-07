@@ -131,7 +131,13 @@ export function picture(value) {
 async function insertMessage(db,user,room,client,body,file,reply,forwarded) {
   const id=randomUUID();
   await db.run('INSERT INTO messages(id,room,sender,client,body,file_id,reply,forwarded,created) VALUES(?,?,?,?,?,?,?,?,?)',id,room,user,client,body,file,reply,Number(forwarded),now());
-  await notify(db,await audience(db,room),{type:'message',room,id,sender:user});
+  let kind='text';
+  if(file){
+    const stored=await db.one('SELECT mime FROM files WHERE id=?',file), mime=String(stored?.mime||'');
+    kind=mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':'document';
+  }
+  const preview=String(body||'').replace(/[\u0000-\u001f\u007f]+/g,' ').trim().slice(0,180);
+  await notify(db,await audience(db,room),{type:'message',room,id,sender:user,kind,preview});
   return {id,created:true};
 }
 export async function sendMessage(user,b) {
