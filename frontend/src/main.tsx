@@ -43,45 +43,71 @@ function Workspace({initial}:{initial:Snapshot}){
   useEffect(()=>{if(!toast)return;const id=setTimeout(()=>setToast(''),4200);return()=>clearTimeout(id);},[toast]);
   useEffect(()=>{if(!banner)return;const id=setTimeout(()=>setBanner(null),6800);return()=>clearTimeout(id);},[banner]);
   useEffect(()=>{checkSecurity().catch(()=>{});},[checkSecurity]);
-  // In an installed iOS PWA, visualViewport.height can be shorter than the app's
-  // actual usable viewport even with the keyboard CLOSED. Never shrink the entire
-  // shell to that value at rest: the gap gets added below both tabs and composer.
-  // Switch to visualViewport geometry only while a real keyboard is open.
+  // Mobile browsers publish viewport changes in several phases during rotation and
+  // while the software keyboard opens/closes. Keep a keyboard-free baseline for
+  // each orientation so rotating a focused composer cannot strand the footer below
+  // the visual viewport. The full app still uses the normal dynamic viewport when
+  // the keyboard is closed, which avoids double-counting iOS safe-area reservations.
   useEffect(()=>{
     const root=document.documentElement, vv=window.visualViewport;
     if(!vv)return;
-    let raf=0, baseline=0;
+    let raf=0;
+    const baselines={portrait:0,landscape:0};
+    const orientationTimers=new Set<ReturnType<typeof setTimeout>>();
     const reset=()=>{
       root.style.removeProperty('--sora-visible-height');
       root.style.removeProperty('--sora-visible-top');
       root.classList.remove('sora-keyboard-visible');
     };
+    const orientationKey=()=>window.innerWidth>window.innerHeight?'landscape':'portrait';
+    const editingNow=()=>{
+      const focus=document.activeElement;
+      return focus instanceof HTMLInputElement||focus instanceof HTMLTextAreaElement||focus instanceof HTMLSelectElement||!!focus?.closest('[contenteditable="true"]');
+    };
     const update=()=>{cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{
       if(!window.matchMedia(mobileLayoutQuery).matches){reset();return;}
-      const focus=document.activeElement;
-      const editing=focus instanceof HTMLInputElement||focus instanceof HTMLTextAreaElement||focus instanceof HTMLSelectElement||!!focus?.closest('[contenteditable="true"]');
-      // Record the keyboard-free visual viewport, not a layout-viewport height
-      // that may include an iOS status-bar / home-indicator reservation.
-      if(!editing)baseline=Math.round(vv.height);
-      if(!baseline)baseline=Math.round(vv.height);
-      const keyboard=editing&&vv.scale<=1.05&&(baseline-vv.height>110||window.innerHeight-vv.height>200);
-      if(!keyboard){reset();return;}
-      root.style.setProperty('--sora-visible-height',Math.max(180,Math.round(vv.height))+'px');
-      root.style.setProperty('--sora-visible-top',Math.max(0,Math.round(vv.offsetTop))+'px');
+      const key=orientationKey(), visualHeight=Math.max(1,Math.round(vv.height));
+      const visualTop=Math.max(0,Math.round(vv.offsetTop));
+      const layoutHeight=Math.max(document.documentElement.clientHeight||0,window.innerHeight||0);
+      const layoutGap=Math.max(0,layoutHeight-visualHeight-visualTop);
+      const screenAxis=key==='landscape'?Math.min(screen.width,screen.height):Math.max(screen.width,screen.height);
+      const editing=editingNow();
+
+      // A large layout/visual gap is the normal signal. The orientation-specific
+      // baseline covers browsers that shrink innerHeight together with the keyboard.
+      // The screen-ratio fallback handles the first focused rotation before a
+      // keyboard-free baseline exists for the new orientation.
+      const baseline=baselines[key];
+      const baselineGap=baseline?baseline-visualHeight:0;
+      const severeShrink=screenAxis>0&&visualHeight<screenAxis*.72;
+      const keyboard=editing&&vv.scale<=1.05&&(layoutGap>110||baselineGap>110||severeShrink);
+
+      if(!keyboard){
+        // Refresh the baseline whenever the keyboard is definitely absent. This also
+        // corrects stale portrait/landscape values after browser chrome settles.
+        if(!editing||layoutGap<70)baselines[key]=visualHeight;
+        reset();return;
+      }
+      root.style.setProperty('--sora-visible-height',Math.max(180,visualHeight)+'px');
+      root.style.setProperty('--sora-visible-top',visualTop+'px');
       root.classList.add('sora-keyboard-visible');
     });};
-    let orientationTimer:ReturnType<typeof setTimeout>|undefined;
-    const orient=()=>{
-      clearTimeout(orientationTimer);
-      baseline=0;reset();update();
-      // WKWebView may publish the final viewport geometry after orientationchange.
-      orientationTimer=setTimeout(update,160);
+    const scheduleOrientation=()=>{
+      for(const timer of orientationTimers)clearTimeout(timer);
+      orientationTimers.clear();
+      reset();update();
+      // Safari/WKWebView and Chromium can publish intermediate rotation geometry.
+      // Re-measure across the settling window instead of trusting one event.
+      for(const delay of [60,180,420]){
+        const timer=setTimeout(()=>{orientationTimers.delete(timer);update();},delay);
+        orientationTimers.add(timer);
+      }
     };
     update();
     vv.addEventListener('resize',update);vv.addEventListener('scroll',update);
-    window.addEventListener('resize',update);window.addEventListener('orientationchange',orient);
+    window.addEventListener('resize',update);window.addEventListener('orientationchange',scheduleOrientation);
     window.addEventListener('pageshow',update);document.addEventListener('focusin',update);document.addEventListener('focusout',update);
-    return()=>{clearTimeout(orientationTimer);cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',orient);window.removeEventListener('pageshow',update);document.removeEventListener('focusin',update);document.removeEventListener('focusout',update);reset();};
+    return()=>{for(const timer of orientationTimers)clearTimeout(timer);orientationTimers.clear();cancelAnimationFrame(raf);vv.removeEventListener('resize',update);vv.removeEventListener('scroll',update);window.removeEventListener('resize',update);window.removeEventListener('orientationchange',scheduleOrientation);window.removeEventListener('pageshow',update);document.removeEventListener('focusin',update);document.removeEventListener('focusout',update);reset();};
   },[]);
   const refresh=useCallback(async()=>{
     if(inflight.current){again.current=true;return inflight.current;}
