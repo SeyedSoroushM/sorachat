@@ -105,8 +105,8 @@ html,body,#root{max-width:100%;overflow-x:clip}
     --tab-height:62px;
     --tab-margin:clamp(12px,5.5vw,22px);
     /* The pill can overlap the top of the gesture inset; its buttons remain above the indicator. */
-    --tab-bottom:max(var(--tab-margin),calc(var(--safe-bottom) - 12px));
-    --compose-bottom:max(6px,calc(var(--safe-bottom) + 4px));
+    --tab-bottom:clamp(6px,calc(var(--safe-bottom) - 24px),10px);
+    --compose-bottom:clamp(8px,calc(var(--safe-bottom) - 22px),12px);
     --compose-margin:clamp(8px,4vw,16px);
     --header-height:55px;
     position:fixed;inset:0;height:auto;min-height:0;overflow:hidden;
@@ -163,8 +163,8 @@ html,body,#root{max-width:100%;overflow-x:clip}
 @media (orientation:landscape) and (max-height:600px) and (pointer:coarse) {
   .app {
     --tab-height:48px;--tab-margin:12px;
-    --tab-bottom:max(4px,calc(var(--safe-bottom) - 12px));
-    --compose-margin:8px;--compose-bottom:max(3px,var(--safe-bottom));--header-height:46px;
+    --tab-bottom:4px;
+    --compose-margin:8px;--compose-bottom:4px;--header-height:46px;
   }
   .thread-head {
     padding-left:max(8px,env(safe-area-inset-left));
